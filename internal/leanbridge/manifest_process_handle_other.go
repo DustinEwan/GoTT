@@ -15,6 +15,6 @@ const (
 
 // Non-Linux platforms deliberately have no identity-bound pathname fallback.
 // GenerateManifest rejects these commands before starting a process.
-func bindManifestCommandToHandle(*exec.Cmd, *os.File) error {
+func bindManifestCommandToHandle(*exec.Cmd, *os.File, ...*os.File) error {
 	return fmt.Errorf("identity-bound manifest execution is unsupported on this platform")
 }

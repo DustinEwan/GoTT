@@ -1374,6 +1374,14 @@ func runManifestCommand(ctx context.Context, executable, dir string, env []strin
 }
 
 func runManifestCommandWithIdentity(ctx context.Context, executable string, expected *manifestExecutableIdentity, dir string, env []string, args ...string) (stdout, stderr []byte, retErr error) {
+	return runManifestCommandWithIdentityIO(ctx, executable, expected, dir, env, nil, nil, args...)
+}
+
+// runManifestCommandWithIdentityIO is the handle-based command variant used by
+// the synthetic Lean mechanics runner. Input is supplied on stdin and any
+// additional files are inherited after the executable descriptor (descriptor
+// 3), so callers never need to execute or read a racy workspace pathname.
+func runManifestCommandWithIdentityIO(ctx context.Context, executable string, expected *manifestExecutableIdentity, dir string, env []string, stdin []byte, extraFiles []*os.File, args ...string) (stdout, stderr []byte, retErr error) {
 	if expected == nil {
 		return nil, nil, fmt.Errorf("manifest command %s has no inspected executable identity", executable)
 	}
@@ -1400,6 +1408,9 @@ func runManifestCommandWithIdentity(ctx context.Context, executable string, expe
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
+	if stdin != nil {
+		cmd.Stdin = bytes.NewReader(stdin)
+	}
 
 	// Retain the pre-verification hook for synthetic tamper tests. For an
 	// identity-bound command, the pathname is inspected only through a newly
@@ -1424,7 +1435,7 @@ func runManifestCommandWithIdentity(ctx context.Context, executable string, expe
 	if _, err := file.Seek(0, io.SeekStart); err != nil {
 		return nil, nil, fmt.Errorf("rewind bound manifest executable %s: %w", executable, err)
 	}
-	if err := bindManifestCommandToHandle(cmd, file); err != nil {
+	if err := bindManifestCommandToHandle(cmd, file, extraFiles...); err != nil {
 		return nil, nil, fmt.Errorf("bind manifest executable %s to inspected handle: %w", executable, err)
 	}
 
