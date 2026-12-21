@@ -1,0 +1,99 @@
+{
+  "schema": "gott-textual-fixture/v1",
+  "supported_subset": "tt-bool/const-var-if/proof-refl-cases/v1",
+  "metadata": {
+    "proof_id": "GoTT-TEXTUAL-FIXTURE-001",
+    "underlying_proof_id": "GoTT-BRANCH-TOGGLE-001",
+    "entrypoint": "github.com/DustinEwan/GoTT/examples/branch.Toggle",
+    "signature": "(bool, bool) -> bool",
+    "source": "examples/branch/branch.go",
+    "source_sha256": "c0559376d85c318cf6e5a12c05d0f65cbb57dd398814ccf0db974f6f38b9f450",
+    "parameters": [
+      "condition",
+      "value"
+    ],
+    "classification": "textual-fixture-tt-model-only",
+    "tcb": [
+      "Go toolchain and go test harness",
+      "internal/fixtures strict JSON, integrity, metadata, and subset validation",
+      "internal/tt static term and proof checking",
+      "internal/tt Boolean evaluation as a test oracle only",
+      "internal/proofs/branch independent ToggleTerm",
+      "exact pinned source and textual fixture test artifacts"
+    ]
+  },
+  "expected_term": {
+    "kind": "if",
+    "condition": {
+      "kind": "var",
+      "name": "value"
+    },
+    "then": {
+      "kind": "if",
+      "condition": {
+        "kind": "var",
+        "name": "condition"
+      },
+      "then": {
+        "kind": "bool",
+        "value": false
+      },
+      "else": {
+        "kind": "bool",
+        "value": true
+      }
+    },
+    "else": {
+      "kind": "var",
+      "name": "condition"
+    }
+  },
+  "proof": {
+    "kind": "cases",
+    "variable": "condition",
+    "cases": [
+      {
+        "value": false,
+        "proof": {
+          "kind": "cases",
+          "variable": "value",
+          "cases": [
+            {
+              "value": false,
+              "proof": {
+                "kind": "refl"
+              }
+            },
+            {
+              "value": true,
+              "proof": {
+                "kind": "refl"
+              }
+            }
+          ]
+        }
+      },
+      {
+        "value": true,
+        "proof": {
+          "kind": "cases",
+          "variable": "value",
+          "cases": [
+            {
+              "value": false,
+              "proof": {
+                "kind": "refl"
+              }
+            },
+            {
+              "value": true,
+              "proof": {
+                "kind": "refl"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}
