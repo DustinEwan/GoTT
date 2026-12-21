@@ -14,7 +14,9 @@ import (
 	"testing"
 
 	"github.com/DustinEwan/GoTT/internal/ir"
+	todoproof "github.com/DustinEwan/GoTT/internal/proofs/todo"
 	"github.com/DustinEwan/GoTT/internal/ssaextract"
+	"github.com/DustinEwan/GoTT/internal/tt"
 )
 
 const (
@@ -616,4 +618,87 @@ func todoShapeDiscoveryBlocks(entry *ir.Block) ([]*ir.Block, map[*ir.Block]strin
 		}
 	}
 	return blocks, labels, nil
+}
+
+// TestTodoRefinementIntegration proves the actual extracted Todo functions,
+// rather than a re-encoded fixture. Evaluation is intentionally only a
+// post-check oracle over all four literal input rows; the refinement itself is
+// established by CheckRefinement with an independent expected term and proof.
+func TestTodoRefinementIntegration(t *testing.T) {
+	tests := []struct {
+		name        string
+		secondParam string
+		expected    func() tt.Term
+		certificate func() tt.Proof
+		// Rows are (done=false, second=false), (false,true),
+		// (true,false), (true,true).
+		want [4]bool
+	}{
+		{
+			name:        "Next",
+			secondParam: "toggle",
+			expected:    todoproof.ExpectedNextTerm,
+			certificate: todoproof.NextCertificate,
+			want:        [4]bool{false, true, true, false},
+		},
+		{
+			name:        "Reset",
+			secondParam: "reset",
+			expected:    todoproof.ExpectedResetTerm,
+			certificate: todoproof.ResetCertificate,
+			want:        [4]bool{false, false, true, false},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fn := todoShapeLoad(t, todoShapePackage, test.name)
+			params := make([]ssaextract.ParameterBinding, 0, 2)
+			for _, value := range fn.Values {
+				if value.Kind != ir.ValueParameter {
+					continue
+				}
+				name := "done"
+				if len(params) == 1 {
+					name = test.secondParam
+				}
+				params = append(params, ssaextract.ParameterBinding{Value: value.ID, Name: name})
+			}
+			if len(params) != 2 {
+				t.Fatalf("extracted %s has %d parameters, want 2", test.name, len(params))
+			}
+			mapping, err := ssaextract.Translate(fn, params)
+			if err != nil {
+				t.Fatalf("Translate(%s): %v", test.name, err)
+			}
+			property := ssaextract.Property{Expected: test.expected(), Proof: test.certificate()}
+			if err := ssaextract.CheckRefinement(fn, mapping.Entry, mapping, property); err != nil {
+				t.Fatalf("CheckRefinement(%s): %v", test.name, err)
+			}
+			if test.name == "Next" {
+				if err := ssaextract.CheckTodoNextRefinement(fn, mapping.Entry, mapping, property); err != nil {
+					t.Fatalf("CheckTodoNextRefinement: %v", err)
+				}
+			} else if err := ssaextract.CheckTodoResetRefinement(fn, mapping.Entry, mapping, property); err != nil {
+				t.Fatalf("CheckTodoResetRefinement: %v", err)
+			}
+
+			for row, want := range test.want {
+				done := row >= 2
+				second := row%2 == 1
+				environment := tt.Environment{
+					"done":           tt.BoolValue(done),
+					test.secondParam: tt.BoolValue(second),
+				}
+				value, err := tt.Eval(mapping.Root.Term, environment)
+				if err != nil {
+					t.Fatalf("post-check Eval(%s, row=%d): %v", test.name, row, err)
+				}
+				got, ok := value.Bool()
+				if !ok || got != want {
+					t.Fatalf("post-check Eval(%s, row=%d) = (%v,%t), want literal %t", test.name, row, value, ok, want)
+				}
+			}
+			t.Logf("%s real LoadAndExtract+Translate+CheckRefinement passed; exhaustive literal rows=%v", test.name, test.want)
+		})
+	}
 }

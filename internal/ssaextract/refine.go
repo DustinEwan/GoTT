@@ -121,11 +121,12 @@ func Translate(fn *ir.Function, params []ParameterBinding) (*Mapping, error) {
 // CheckRefinement independently checks the supplied certificate against fresh
 // translation rules and then checks property with tt.CheckProof. Generic
 // refinement requires complete, consistent source-backed identity metadata and
-// has no synthetic-IR exception. Production Step, Toggle, and Allow inputs are
-// structurally dispatched to CheckFSMRefinement, CheckBranchRefinement, and
-// CheckAllowRefinement, respectively. Those pinned checkers parse the
-// production source, verify the declaration and exact extracted CFG, and require
-// the independent pinned root and property. The TCB is limited to this pure,
+// has no synthetic-IR exception. Production Next, Reset, Step, Toggle, and
+// Allow inputs are structurally dispatched to CheckTodoNextRefinement,
+// CheckTodoResetRefinement, CheckFSMRefinement, CheckBranchRefinement, and
+// CheckAllowRefinement, respectively. Those pinned checkers parse the production
+// source, verify the declaration and exact extracted CFG, and require the
+// independent pinned root and property. The TCB is limited to this pure,
 // single-function, acyclic Boolean subset; this is not general or whole-program
 // verification. Source hashes are staleness/consistency metadata used for
 // explicit production pinning, not authentication or correctness proofs.
@@ -138,12 +139,13 @@ func CheckRefinement(fn *ir.Function, want Entrypoint, mapping *Mapping, propert
 // production dispatch. The additional synthetic exception applies only when all
 // function, entrypoint, value, and instruction source/position metadata are
 // completely zero, the shape is genuinely different and non-production, and no
-// production identity, production source path, or canonical production-like Step,
-// Toggle, or Allow shape selects a pinned checker. A proven
-// self-root/ProofRefl certificate may be accepted on either non-production path,
+// production identity, production source path, or canonical production-like
+// Next, Step, Toggle, or Allow shape selects a pinned checker. Reset is not a
+// shape-only sentinel because its graph collides with Allow. A proven
+// self-root/ProofRefl certificate may be accepted on a non-production path,
 // but it is not production evidence. Production inputs are structurally dispatched
-// to CheckFSMRefinement, CheckBranchRefinement, and CheckAllowRefinement just as
-// they are by CheckRefinement; this API is not a substitute for the explicit pinned
+// to the Todo, FSM, Branch, and Allow pinned checkers just as they are by
+// CheckRefinement; this API is not a substitute for the explicit pinned
 // APIs. Source hashes are staleness/consistency metadata for explicit production
 // pinning, not authentication or correctness proofs.
 func CheckSyntheticRefinement(fn *ir.Function, want Entrypoint, mapping *Mapping, property Property) error {
@@ -153,13 +155,22 @@ func CheckSyntheticRefinement(fn *ir.Function, want Entrypoint, mapping *Mapping
 type refinementSourceResolver func() (string, error)
 
 func checkRefinement(fn *ir.Function, want Entrypoint, mapping *Mapping, property Property, allowSynthetic bool) error {
-	return checkRefinementWithResolvers(fn, want, mapping, property, allowSynthetic, resolveFSMSource, resolveGuardSource, resolveBranchSource)
+	return checkRefinementWithResolvers(fn, want, mapping, property, allowSynthetic, resolveFSMSource, resolveGuardSource, resolveBranchSource, resolveTodoSource)
 }
 
-func checkRefinementWithResolvers(fn *ir.Function, want Entrypoint, mapping *Mapping, property Property, allowSynthetic bool, fsmResolver, guardResolver refinementSourceResolver, branchResolvers ...refinementSourceResolver) error {
+// The optional resolver list retains the existing branch-only internal test
+// calling convention. The first optional resolver replaces the branch resolver
+// and the second replaces the Todo resolver; omitted resolvers use production
+// sources. This keeps resolver-injected dispatch fail-closed for every pinned
+// family without changing the exported API.
+func checkRefinementWithResolvers(fn *ir.Function, want Entrypoint, mapping *Mapping, property Property, allowSynthetic bool, fsmResolver, guardResolver refinementSourceResolver, resolvers ...refinementSourceResolver) error {
 	branchResolver := resolveBranchSource
-	if len(branchResolvers) != 0 {
-		branchResolver = branchResolvers[0]
+	todoResolver := resolveTodoSource
+	if len(resolvers) != 0 {
+		branchResolver = resolvers[0]
+	}
+	if len(resolvers) > 1 {
+		todoResolver = resolvers[1]
 	}
 	if err := preflightRefinementFunction(fn); err != nil {
 		return err
@@ -179,6 +190,18 @@ func checkRefinementWithResolvers(fn *ir.Function, want Entrypoint, mapping *Map
 	// Otherwise an earlier nonmatching shape could hide a later production shape
 	// behind an unreachable-block ErrMapping.
 	deferSyntheticFallback := allowSynthetic && !hasRefinementSourceMetadata(fn, want, mapping.Entry)
+	// Todo dispatch precedes Guard: Reset has exactly the Allow role graph,
+	// while Next has a dedicated shape sentinel for erased provenance. Any
+	// retained Todo identity or core.go path therefore cannot fall through to
+	// Guard, generic validation, or the synthetic exception.
+	checkTodo, err := shouldCheckTodoRefinementWithResolverAndFallback(fn, want, mapping, allowSynthetic, todoResolver, deferSyntheticFallback)
+	if err != nil {
+		return err
+	}
+	if checkTodo {
+		return checkTodoRefinementWithResolver(fn, want, mapping, property, todoResolver)
+	}
+
 	// Production FSM dispatch is deliberately shared by the generic and
 	// synthetic APIs. In particular, synthetic IR must not turn a source-backed
 	// FSM certificate into a caller-selected self-property proof.

@@ -3,6 +3,7 @@ package ssaextract
 import (
 	"errors"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/DustinEwan/GoTT/internal/ir"
@@ -613,4 +614,152 @@ func TestDispatchGuardPartialIdentityFailsClosed(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestTodoNextShapeSentinelIsOrderInvariant(t *testing.T) {
+	base := loadTodoRefinementFixture(t, todoTargetNext)
+	variants := []struct {
+		name   string
+		mutate func(*todoRefinementFixture)
+	}{
+		{name: "reverse stored blocks", mutate: func(f *todoRefinementFixture) {
+			for left, right := 0, len(f.fn.Blocks)-1; left < right; left, right = left+1, right-1 {
+				f.fn.Blocks[left], f.fn.Blocks[right] = f.fn.Blocks[right], f.fn.Blocks[left]
+			}
+		}},
+		{name: "reverse stored values", mutate: func(f *todoRefinementFixture) {
+			for left, right := 0, len(f.fn.Values)-1; left < right; left, right = left+1, right-1 {
+				f.fn.Values[left], f.fn.Values[right] = f.fn.Values[right], f.fn.Values[left]
+			}
+		}},
+		{name: "swap successors", mutate: func(f *todoRefinementFixture) {
+			f.fn.Entry.Successors[0], f.fn.Entry.Successors[1] = f.fn.Entry.Successors[1], f.fn.Entry.Successors[0]
+		}},
+		{name: "swap arm instructions", mutate: func(f *todoRefinementFixture) {
+			instructions := f.fn.Entry.Successors[0].Instructions
+			instructions[0], instructions[1] = instructions[1], instructions[0]
+		}},
+		{name: "rename SSA identifiers", mutate: func(f *todoRefinementFixture) {
+			for _, value := range f.fn.Values {
+				value.ID = ir.ValueID("renamed-" + string(value.ID))
+			}
+			for _, block := range f.fn.Blocks {
+				block.ID = ir.BlockID("renamed-" + string(block.ID))
+			}
+		}},
+		{name: "unreachable block", mutate: func(f *todoRefinementFixture) {
+			f.fn.Blocks = append(f.fn.Blocks, &ir.Block{ID: "unreachable"})
+		}},
+	}
+	for _, variant := range variants {
+		t.Run(variant.name, func(t *testing.T) {
+			fixture := todoCloneFixture(base)
+			variant.mutate(&fixture)
+			if err := ir.ValidateFunction(fixture.fn); err != nil {
+				t.Fatalf("permuted Next fixture is invalid: %v", err)
+			}
+			if !hasTodoNextPinnedShape(fixture.fn) {
+				t.Fatal("Next shape sentinel did not survive permutation")
+			}
+		})
+	}
+
+	reset := loadTodoRefinementFixture(t, todoTargetReset)
+	if hasTodoNextPinnedShape(reset.fn) {
+		t.Fatal("Reset/Allow-shaped graph was recognized as Next")
+	}
+	guard, err := LoadAndExtract(guardPackagePath, "Allow")
+	if err != nil {
+		t.Fatalf("LoadAndExtract Guard: %v", err)
+	}
+	if hasTodoNextPinnedShape(guard) {
+		t.Fatal("Guard Allow graph was recognized as Next")
+	}
+}
+
+func TestTodoErasedProductionGraphsNeverUseSyntheticFallback(t *testing.T) {
+	for _, target := range []todoTarget{todoTargetNext, todoTargetReset} {
+		t.Run(todoSpecName(target), func(t *testing.T) {
+			base := loadTodoRefinementFixture(t, target)
+			for _, api := range []struct {
+				name  string
+				check func(*ir.Function, Entrypoint, *Mapping, Property) error
+			}{
+				{name: "generic", check: CheckRefinement},
+				{name: "synthetic", check: CheckSyntheticRefinement},
+			} {
+				t.Run(api.name, func(t *testing.T) {
+					fixture := todoCloneFixture(base)
+					todoEraseFixtureMetadata(&fixture)
+					fixture.property = Property{Expected: fixture.mapping.Root.Term, Proof: tt.Proof{Kind: tt.ProofRefl}}
+					err := api.check(fixture.fn, fixture.want, fixture.mapping, fixture.property)
+					requireTodoError(t, err, ErrIdentity)
+				})
+			}
+			fixture := todoCloneFixture(base)
+			todoEraseFixtureMetadata(&fixture)
+			fixture.property = Property{Expected: fixture.mapping.Root.Term, Proof: tt.Proof{Kind: tt.ProofRefl}}
+			requireTodoError(t, todoDirectChecker(target)(fixture.fn, fixture.want, fixture.mapping, fixture.property), ErrIdentity)
+
+			todoCalls := 0
+			failingTodo := func() (string, error) {
+				todoCalls++
+				return "", errors.New("forced erased Todo resolver failure")
+			}
+			fixture = todoCloneFixture(base)
+			todoEraseFixtureMetadata(&fixture)
+			fixture.property = Property{Expected: fixture.mapping.Root.Term, Proof: tt.Proof{Kind: tt.ProofRefl}}
+			err := checkRefinementWithResolvers(fixture.fn, fixture.want, fixture.mapping, fixture.property, true, resolveFSMSource, resolveGuardSource, resolveBranchSource, failingTodo)
+			requireTodoError(t, err, ErrIdentity)
+			if target == todoTargetNext {
+				if !strings.Contains(err.Error(), "forced erased Todo resolver failure") || todoCalls != 1 {
+					t.Fatalf("erased Next did not select Todo resolver: calls=%d error=%v", todoCalls, err)
+				}
+			} else {
+				if strings.Contains(err.Error(), "forced erased Todo resolver failure") || todoCalls != 0 {
+					t.Fatalf("Allow/Reset shape alone selected Todo: calls=%d error=%v", todoCalls, err)
+				}
+			}
+		})
+	}
+}
+
+func TestTodoDispatchProvenanceAndIdentityFailClosed(t *testing.T) {
+	for _, target := range []todoTarget{todoTargetNext, todoTargetReset} {
+		t.Run(todoSpecName(target)+"/core provenance resolver", func(t *testing.T) {
+			base := loadTodoRefinementFixture(t, target)
+			fixture := todoCloneFixture(base)
+			todoEraseFixtureMetadata(&fixture)
+			fixture.fn.Source = base.fn.Source
+			fixture.property = Property{Expected: fixture.mapping.Root.Term, Proof: tt.Proof{Kind: tt.ProofRefl}}
+			failing := func() (string, error) { return "", errors.New("forced core provenance Todo resolver failure") }
+			err := checkRefinementWithResolvers(fixture.fn, fixture.want, fixture.mapping, fixture.property, true, resolveFSMSource, resolveGuardSource, resolveBranchSource, failing)
+			requireTodoError(t, err, ErrIdentity, "forced core provenance Todo resolver failure")
+		})
+	}
+
+	t.Run("insufficient target", func(t *testing.T) {
+		fn, want, mapping, property := dispatchInternalFixture(t, "")
+		fn.PackagePath, fn.Name, fn.ID = todoPackagePath, "", ""
+		want = Entrypoint{}
+		mapping.Entry = Entrypoint{}
+		err := checkRefinementWithResolvers(fn, want, mapping, property, true, resolveFSMSource, resolveGuardSource, resolveBranchSource, resolveTodoSource)
+		requireTodoError(t, err, ErrIdentity, "insufficient or ambiguous")
+	})
+	t.Run("conflicting target", func(t *testing.T) {
+		fn, want, mapping, property := dispatchInternalFixture(t, "")
+		fn.PackagePath, fn.Name, fn.ID = "", "Next", ""
+		want = Entrypoint{Name: "Reset"}
+		mapping.Entry = Entrypoint{}
+		err := checkRefinementWithResolvers(fn, want, mapping, property, true, resolveFSMSource, resolveGuardSource, resolveBranchSource, resolveTodoSource)
+		requireTodoError(t, err, ErrIdentity, "conflict")
+	})
+	t.Run("synthetic fallback attempt", func(t *testing.T) {
+		fn, want, mapping, property := dispatchInternalFixture(t, "")
+		fn.PackagePath, fn.Name, fn.ID = "", "Next", ""
+		want = Entrypoint{}
+		mapping.Entry = Entrypoint{}
+		err := CheckSyntheticRefinement(fn, want, mapping, property)
+		requireTodoError(t, err, ErrIdentity)
+	})
 }
