@@ -79,6 +79,11 @@ TCB includes Lean, the binding mechanism, formal Go semantics, and the generator
 when applicable. No result is an unconditional proof about compiled machine
 code.
 
+**Same-UID trust boundary:** mode/snapshot locks are not a sandbox against a
+malicious same-UID generator that chmods/restores modes or uses pre-opened
+writable descriptors. Such attacks remain inside the trusted-generator TCB and
+are not claimed as sandbox defense; generation as root fails closed.
+
 ## Ephemeral deterministic manifests
 
 Real Lean-enabled test setup or CI generates manifests from the pinned microPi
@@ -102,20 +107,47 @@ a synthetic one.
 
 ## Execution policy
 
-Existing GoTT packages remain Lean-free in the ordinary test path. The dedicated
-`internal/leanbridge` test package runs the pinned Lean toolchain through
-external subprocesses, not cgo; Go-Prove-It's cgo runtime bindings are not carried
-forward. CI provisions Lean and the pinned microPi checkout for real integration
-tests, and the full test suite includes the Lean-enabled package.
+Untagged `go test ./...` runs ordinary unit and synthetic-mechanics tests only.
+It does **not** run real integration: `TestRealMicroPiManifestGenerationStructuralOnly`
+requires the `leanbridge` build tag and a pinned `GOTT_MICROPI_DIR`. A passing
+untagged full suite therefore does not include or establish real Lean/microPi
+verification. The explicitly selected real test is mandatory and never skips:
+it checks `GOTT_MICROPI_DIR` first and fails with `t.Fatal` for an empty value,
+unsupported platform or process primitives, root execution, missing tools, or
+any other prerequisite. The skip helpers in the ordinary platform-specific test
+files are only for synthetic unit tests.
 
-Every Lean-enabled test and required generation/proof check is mandatory. Missing
-Lean installations, toolchains, declarations, domains, proofs, proof results, or
-other generation prerequisites **fail the selected check/slice; they never skip**.
-No missing prerequisite can permit overall completion. Lean and the pinned
-microPi checkout are full-suite prerequisites for `go test ./...`; focused/CI
-invocations are additional required checks, not alternatives that waive the full
-suite. Direct Go tests are supplementary engineering/regression checks, not TT
-proofs, Lean proofs, source-fidelity evidence, or exhaustive assurance.
+Before logging `Structural only`, the selected test calls the existing
+`ResolveFunction(restartcap.RestartCapReached)` and requires nonnil resolved
+package/SSA/IR, source path and SHA-256, and a nonempty supported IR/SSA body.
+It does not substitute synthetic fixtures or invent a proof.
+
+The required real structural CI command is separate and explicitly tagged, with
+the pinned checkout supplied through `GOTT_MICROPI_DIR`:
+
+```sh
+GOTT_MICROPI_DIR=/absolute/path/to/pinned/microPi \
+  go test -tags=leanbridge ./internal/leanbridge \
+  -run '^TestRealMicroPiManifestGenerationStructuralOnly$' -count=1 -v
+```
+
+CI must run that tagged command in addition to the ordinary regression suite.
+Every required generation/proof check is mandatory. Missing Lean installations,
+toolchains, declarations, domains, proofs, proof results, or other generation
+prerequisites **fail the selected check/slice; they never skip**. No missing
+prerequisite can permit overall completion. Focused or tagged invocations are
+additional required checks, not alternatives that waive the ordinary suite.
+Direct Go tests are supplementary engineering/regression checks, not TT proofs,
+Lean proofs, source-fidelity evidence, or exhaustive assurance.
+
+The tagged test keeps two claim scopes distinct. Its exact `Structural only`
+line is solely for successful source/SSA extraction plus deterministic manifest
+generation with no proof requested, followed by the source path, source SHA-256,
+manifest byte SHA-256, and TCB limitation. A separate exact `Unsupported` line
+is solely for the verification-readiness request rejected because real schema 1
+lacks semantic domains. A failed verification request is never relabeled
+`Structural only`; `Unsupported` retains precedence for that request. The
+real test still requires deterministic double generation and cleanup.
 
 ## Claim labels and precedence
 

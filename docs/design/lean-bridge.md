@@ -113,20 +113,47 @@ or substitute for the real restart-cap end-to-end completion criterion.
 
 ## 3. Test and execution contract
 
-Existing GoTT packages remain Lean-free in the ordinary test path. The dedicated
-`internal/leanbridge` test package invokes the pinned **Lean 4.37.0**
-toolchain through external subprocesses, not cgo; Go-Prove-It's cgo runtime
-bindings are not carried forward. CI provisions Lean and the pinned microPi
-checkout for the real integration tests, and the full test suite includes the
-Lean-enabled package.
+Untagged `go test ./...` runs ordinary unit and synthetic-mechanics tests only.
+It does **not** run real integration: `TestRealMicroPiManifestGenerationStructuralOnly`
+requires the `leanbridge` build tag and a pinned `GOTT_MICROPI_DIR`. A passing
+untagged full suite therefore does not include or establish real Lean/microPi
+verification. The explicitly selected real test is mandatory and never skips:
+it checks `GOTT_MICROPI_DIR` first and fails with `t.Fatal` for an empty value,
+unsupported platform or process primitives, root execution, missing tools, or
+any other prerequisite. The skip helpers in the ordinary platform-specific test
+files are only for synthetic unit tests.
 
-Every Lean-enabled test and every required generation/proof check is mandatory.
-A missing Lean installation, toolchain, declaration, semantic domain, proof,
-proof-checking result, or other generation prerequisite **fails the selected
-check/slice; it is never a skip**. No missing prerequisite can permit overall
-completion. Lean and the pinned microPi checkout are full-suite prerequisites
-for `go test ./...`, and focused/CI invocations are additional required checks,
-not alternatives that waive the full suite.
+Before logging `Structural only`, the selected test calls the existing
+`ResolveFunction(restartcap.RestartCapReached)` and requires nonnil resolved
+package/SSA/IR, source path and SHA-256, and a nonempty supported IR/SSA body.
+It does not substitute synthetic fixtures or invent a proof.
+
+The required real structural CI command is separate and explicitly tagged, with
+the pinned checkout supplied through `GOTT_MICROPI_DIR`:
+
+```sh
+GOTT_MICROPI_DIR=/absolute/path/to/pinned/microPi \
+  go test -tags=leanbridge ./internal/leanbridge \
+  -run '^TestRealMicroPiManifestGenerationStructuralOnly$' -count=1 -v
+```
+
+CI must run that tagged command in addition to the ordinary regression suite.
+Every required generation/proof check is mandatory. A missing Lean installation,
+toolchain, declaration, semantic domain, proof, proof-checking result, or other
+generation prerequisite **fails the selected check/slice; it is never a skip**.
+No missing prerequisite can permit overall completion. Focused or tagged
+invocations are additional required checks, not alternatives that waive the
+ordinary suite.
+
+The tagged test has two independent claim scopes. Its exact `Structural only`
+line applies only to the successful source/SSA extraction plus deterministic
+manifest-generation scope, for which no proof was requested; it is followed by
+the source path, source SHA-256, manifest byte SHA-256, and the TCB limitation.
+A separate exact `Unsupported` line applies only to the verification-readiness
+request, which is rejected because real schema 1 lacks semantic domains. A
+failed verification request is never converted to `Structural only`;
+`Unsupported` retains precedence for that separate request. The deterministic
+double-generation and cleanup checks remain mandatory.
 
 Ordinary direct Go boundary tests are supplementary engineering and regression
 checks. They are not TT proofs, Lean proofs, source-fidelity evidence, or
@@ -135,8 +162,10 @@ input.
 
 ## 4. Claim labels and deterministic precedence
 
-Every result has one exact label and a scope describing the pinned entrypoint,
-spec ID, source/artifact hashes, fixtures, and TCB. Labels are assigned per
+Each verification request or standalone direct-Go result has one exact label
+and a scope describing the pinned entrypoint, spec ID, source/artifact hashes,
+fixtures, and TCB. One test may exercise independent requests without merging
+their labels. Labels are assigned per
 verification request (or per standalone direct-Go test), not aggregated across
 independent requests. A successful request for one property cannot erase a
 failure for another property.
@@ -232,6 +261,11 @@ Production microPi claims remain blocked until authoritative upstream spec
 theorem + semantic domain + provenance all exist and the source-fidelity/TCB
 argument is established. A synthetic fixture cannot satisfy or substitute for
 the mandatory real restart-cap completion criterion.
+
+**Same-UID trust boundary:** mode/snapshot locks are not a sandbox against a
+malicious same-UID generator that chmods/restores modes or uses pre-opened
+writable descriptors. Such attacks remain inside the trusted-generator TCB and
+are not claimed as sandbox defense; generation as root fails closed.
 
 ## 7. Synthetic GoTT fixtures: mechanics only
 
