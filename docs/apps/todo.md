@@ -1,6 +1,6 @@
 # Task/todo application and claim contract
 
-> **S1 status: contract frozen; implementation and proof claims are not established by this document.** This file is the application and claim contract for the later todo slices. It does not authorize a whole-application, whole-program, or general Go verification claim.
+> **Status: contract frozen.** This opening status block is informational only; current implementation evidence and per-entrypoint classifications are in the [README](../../README.md) and [proof roadmap](../design/proof-roadmap.md). Sections 1–6 retain the frozen requirements, TCB, exclusions, and non-claims; they do not authorize a whole-application, whole-program, or general Go verification claim.
 
 ## 1. Runnable application contract
 
