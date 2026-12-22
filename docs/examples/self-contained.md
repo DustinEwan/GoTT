@@ -1,225 +1,227 @@
 # Self-contained Lean examples
 
-> **Status: implemented for the named BackoffReady and ExternalThresholdReached
-> examples.** Focused tagged tests for both examples passed on Linux with pinned
-> Lean 4.37.0. These are entrypoint-scoped results, not an overall completion claim.
+> **Status:** implemented and verified with real pinned Lean 4.37.0 checks for
+> the named entrypoints below on Linux. Each result is entrypoint-scoped and
+> does not claim whole-application verification or overall project completion.
 
 ## Scope and ownership
 
-"Self-contained" here means contained within this GoTT repository, with an
-app-owned specification/proof for the new examples and no external repository
-dependency. Verification is deliberately entrypoint-scoped: this scope is
-intentional, not a missing broader whole-application objective.
-Whole-application/CLI verification and RestartCap specification re-ownership are
-explicitly out of scope.
+"Self-contained" means contained within this GoTT repository (or, for the two
+external modules, importing GoTT only through its public API) with app-owned Go
+implementations and app-owned Lean models, specifications, and proofs. No
+external application repository is consulted and no specification is copied
+from another project.
 
-Each of the two app-owned self-contained examples owns one small Go entrypoint
-and one app-owned Lean specification/proof. The Lean file defines an independent
-`Specification` and an equivalence theorem. The generated `Implementation`
-definition is supplied by the verified ephemeral manifest; it is not a second
-caller-provided proof artifact.
+Each example owns:
 
-The two app-owned self-contained examples are:
+- one Go entrypoint (plus its same-package pure helper closure);
+- one independent Lean model (single module or multi-module bundle);
+- an explicit `GoTTAppSpec` domain, `domainWitness`, and `specification`; and
+- a `GoTTAppSpecProof.proof` theorem equating the generated implementation to
+  the app specification on that domain.
 
-| Directory | Go entrypoint | App-owned property | Supported lowering |
-| --- | --- | --- | --- |
-| `examples/selfcontained/backoff` | `BackoffReady(attempts int) bool` | `attempts >= 5` | One signed-Int64 `>=` comparison returning `Bool` |
-| `examples/selfcontained/external` | `ExternalThresholdReached(value int) bool` | `value >= 11` | The same single supported SSA shape |
+GoTT generates `GoTTGenerated.Types` and `GoTTGenerated.Implementation` in an
+ephemeral workspace. App model and specification modules may import
+`GoTTGenerated.Types` or `GoTTRuntime` value types/operations, but the bundle
+checker rejects any import of `GoTTGenerated.Implementation` (including
+transitively) from `GoTTAppSpec` or its imported model closure, rejects
+reserved generated module names, and rejects type/proof modules outside their
+contract roles. The proof module imports `GoTTGenerated.Implementation` to
+state the equality it proves; it is not part of the specification closure.
+There is no caller registry, persistent manifest, duplicate specification, or
+synthetic proof.
 
-These are isolated entrypoint examples, not models of complete retry, timer, or
-consumer applications. The thresholds do not expand the supported-shape whitelist.
-Each Lean theorem must include both explicit signed-int64 bounds and provide a
-non-vacuous proof; `True`, self-rooted, self-referential, weak, or out-of-domain
-claims are not acceptable production evidence.
+## Supported app-bundle model
 
-The in-repository Backoff example keeps its specification in
-`examples/selfcontained/backoff/gottspec/backoff.lean`, embeds it in `specs.go`, and
-pins its SHA-256. The external example keeps its specification and `go:embed` in the
-consumer module itself. Each example owns its Go implementation and authoritative
-Lean specification and proof; no other application repository is consulted.
-
-`examples/selfcontained/restartcap` is a relocated fixed internal compatibility
-slice, not a newly app-owned self-contained example. `RestartCapReached` keeps
-its existing fixed internal specification and binding, which must remain
-passing; no second specification is created for the same property.
-
-## Public facade
-
-The import path is:
+The generalized public API binds a list of app-owned Lean source modules:
 
 ```go
-import "github.com/DustinEwan/GoTT/leanbridge"
-```
-
-The API is:
-
-```go
-type SpecBinding struct {
-	ID         string
-	SpecFile   string
-	SpecSHA256 string
+type SpecBundleModule struct {
+    Name   string // Lean module name, e.g. "model.Policy"
+    Source string // exact UTF-8 source bytes
+    SHA256 string // lowercase hex SHA-256 of Source
 }
 
-func VerifySpec(t *testing.T, fn any, binding SpecBinding) (VerificationResult, error)
-func VerifySpecWithEvidence(t *testing.T, fn any, binding SpecBinding) (VerificationResult, VerificationEvidence, error)
+type SpecBundleBinding struct {
+    ID      string
+    Modules []SpecBundleModule
+}
 ```
 
-The fields have precise meanings:
+The binding compiles as a real multi-module Lean library in topological order.
+A model module may import other modules in the same bundle (for example
+`model.Policy` imports `model.Base`). Duplicate names, missing declarations,
+cycles, digest/source mismatches, implementation imports in the specification
+closure, and malformed module names fail closed before Lean runs. After the
+specification closure compiles, a generated shape check compiles against that
+closure alone and requires `GoTTAppSpec.domain`, `domainWitness`, and
+`specification` to already exist before the implementation or proof modules
+are compiled.
 
-- `ID` names one app-owned specification. It is not a global registry key and does
-  not supply an expected result or proof.
-- `SpecFile` contains the **exact Lean source text embedded by the app**. Despite
-  its name, it is not a filesystem path and must not be opened as one.
-- `SpecSHA256` is required for production app bindings. It must contain exactly 64
-  lowercase hexadecimal digits and equal `SHA256([]byte(SpecFile))`. Unit-test
-  helpers may compute this value; production examples should pin reviewed hashes.
+The Lean source scanner rejects app-module string/character literals (use
+explicit byte lists, as the examples do), `#` commands, meta/elaborator/macro
+commands, axioms, `sorry`, `unsafe`, `partial`, `extern`/`implemented_by`, and
+compiler-trust options. This prevents compile-time command execution and source
+lexer bypasses before compilation.
 
-`VerifySpec` returns only `LeanImplementationLevel` with a nil error on success.
-`VerifySpecWithEvidence` exposes structured evidence only on that same success; any
-error returns zero evidence. The existing internal fixed `RestartCapReached`
-string-ID API is separate and remains unchanged.
+The generated contract expects:
 
-The Backoff test-site binding has this form:
+- `GoTTAppSpec.domain : Input -> Prop`, total over the generated input values;
+- `GoTTAppSpec.domainWitness : { x : Input // domain x }`, a concrete
+  non-vacuous witness proving the domain is inhabited;
+- `GoTTAppSpec.specification : Input -> Result`, the independent app property;
+- `GoTTAppSpecProof.proof : ∀ inputs, domain inputs -> Implementation inputs =
+  Outcome.ok (specification inputs)`.
 
-```go
-result, err := leanbridge.VerifySpec(t, BackoffReady, leanbridge.SpecBinding{
-	ID:         BackoffReadySpecID,
-	SpecFile:   string(backoffReadySpec), // exact //go:embed bytes
-	SpecSHA256: backoffReadySpecSHA256,   // hash of those exact bytes
-})
-```
+The app can derive additional implementation-level preservation properties from
+`proof` and model theorems; see the rollout example's
+`GoTTAppSpecProof.implementation_preserves_blocked`.
 
-The example tests also carry `//go:build leanbridge && linux` and check
-`strconv.IntSize == 64` before verification. The focused tagged tests for both
-examples pass with the required pinned Lean toolchain.
+### Runtime/generated value representation
 
-## Verification and evidence sequence
+App Lean models are matched to GoTT's semantic value representation to avoid
+unverified conversion bridges:
 
-The verification path performs the following steps without fallback:
+- `GoTT.Runtime.GoInt64` has exact signed 64-bit wrapping addition,
+  subtraction, equality, and ordering. Unsupported arithmetic is rejected
+  fail-closed by the lowerer.
+- `GoTT.Runtime.GoString` is a byte-faithful string representation supporting
+  equality, ASCII `trimSpace`, and ASCII `equalFold`. Applications relying on
+  Go Unicode case-folding/trimming must explicitly state the ASCII domain
+  restriction (for example, an `asciiString` predicate over all reachable
+  strings) in their model/specification and proof, as the dependencies example
+  does. Other string operations are rejected fail-closed.
+- `GoTT.Runtime.GoSlice`, `GoTT.Runtime.GoMap`, `Option`, and `GoTTGenerated.Types`
+  structs match the generated value shapes. Slice support covers nil values,
+  length, indexed reads, append, and clone (not allocation or mutation); map
+  support covers nil/empty maps, key lookup/insertion, and length (not deletion
+  or presence-comma-ok lowering). `GoTTGenerated.Types` contains value types
+  only; importing it does not import the implementation.
 
-1. Resolve the supplied function value to one unique package-level function and
-   extract its Go source, type information, SSA, and typed IR. Reject wrappers,
-   methods, ambiguous identities, and unsupported signatures.
-2. Re-read the exact resolved Go source and require its SHA-256 to match the source
-   hash used for extraction. This binds the source/SSA evidence; it is not a proof
-   about compiled machine code.
-3. Validate only the approved SSA shape: one block, `(int) -> bool`, one parameter,
-   one integer constant, one parameter-then-constant `OpGeq`, and one final `Return`.
-4. Validate the app-owned declaration metadata and explicit domain: Go `int` maps to
-   signed Lean `Int`, representation `signed-int64`, width 64, with bounds
-   `-9223372036854775808` and `9223372036854775807`. The domain is not guessed from
-   arbitrary Lean text.
-5. Generate one deterministic canonical JSON manifest, including its final newline,
-   in a private temporary directory (`0700`) with regular artifacts (`0600`). Do not
-   serialize the temporary absolute path. Read back and authenticate every artifact,
-   lock the session during use, and clean up on success and failure. No persistent
-   manifest or global registry is created.
-6. Re-export and compare the Lean implementation. Derive exactly
-   `[implementation, specification, proof]` from the authenticated declaration
-   names; never use the fixed RestartCap closure for another app.
-7. Run the pinned Lean 4.37.0 runner on the authenticated implementation and
-   independent specification, then audit the closure with an import-only
-   `#print axioms` module.
+Some examples define small explicit conversion functions between generated
+value structs and an app model struct (for example `toModel`/`toTask`); the
+rollout model uses the generated value shapes directly. Neither approach uses a
+global or unverified conversion axiom.
 
-### Hash and claim boundaries
+## Example matrix
 
-| Hash/evidence | What it covers | What it does not establish by itself |
-| --- | --- | --- |
-| Source SHA-256 | Exact resolved Go source bytes and their agreement with extraction | Source correctness, whole-program behavior, or machine code |
-| Canonical-IR SHA-256 | The deterministic pointer-free representation of the approved SSA shape | Arbitrary SSA, other entrypoints, or general Go semantics |
-| Specification SHA-256 | Exact embedded Lean spec/proof bytes and the public anchor | A non-vacuous theorem or valid proof by itself |
-| Implementation SHA-256 | Exact exporter output, regenerated and compared before Lean runs | That the exporter or TCB is correct |
-| Domain SHA-256 | Canonical domain, signedness, width, bounds, and lowering metadata | Permission to infer a domain from unvalidated text |
-| Manifest SHA-256 | Exact deterministic manifest JSON bytes | Authentication without reviewed trust anchors |
+| Directory | Entrypoint | App-owned model / property | Verification test |
+| --- | --- | --- | --- |
+| `backoff` | `BackoffReady(attempts int) bool` | Single-file legacy signed-Int64 bound `attempts >= 5` | Tagged `TestBackoffReadySpec` (`VerifySpec`) |
+| `external` | `ExternalThresholdReached(value int) bool` | Separate-module legacy single-file bound `value >= 11` | Tagged external-module test (`VerifySpec`) |
+| `dependencies` | `DependenciesSatisfied(tasks []Task, task Task) bool` | Structs, named status strings, optional pointers, slices, `strings.TrimSpace`/`EqualFold` helpers, range loops | `TestDependenciesSatisfied_VerifySpecBundle` |
+| `strategy` | `Config.Decide(attempts int, tag string) bool` method expression | Receiver config, `GoInt64` arithmetic, string checks, `switch`, early returns | `TestConfigDecide_VerifySpecBundle` |
+| `modelbundle` | `PolicyAllows(role string, attempts int, locked bool) bool` | Imported `model.Base`/`model.Policy`/`model.Properties`, reused model theorem | `TestPolicyAllows_VerifySpecBundle` |
+| `rollout` | `ApplyRollout(state State, updates []Unit, blockedID string) State` | Pure transition, cloned/fresh slices, local map, range loop, recursive `containsFrom`/`upsertFrom`, preservation theorem | `TestApplyRollout_VerifySpecBundle` |
+| `external-rich` | `QuotaAllows(tier string, quota Quota, request int) bool` | Separate external module importing GoTT path; imported `model.Base`/`Quota`/`Properties` | `TestQuotaAllows_VerifySpecBundle` |
+| `restartcap` | `RestartCapReached(restarts int) bool` | Relocated fixed internal compatibility binding; no duplicate spec | `TestVerifySpecRealRestartCapReached` |
 
-Hashes detect mismatch; they do not authenticate untrusted input by themselves.
-Reviewed app/source metadata must provide trust anchors, and generation must not
-compute new expected values from tampered input. Structured evidence is available
-only after every check and the cleanup boundary succeed.
+The two legacy examples use `VerifySpec` with one embedded Lean source string
+and pin its SHA-256. The generalized examples use `VerifySpecBundle` with
+`specs.go` files that `//go:embed` the exact app-owned Lean modules and pin
+their SHA-256 digests; their tests build bindings from those embedded bytes and
+pinned digests (never by reading spec files or hashing them at test runtime)
+and run under the default `go test` command when the pinned Lean toolchain is
+available.
 
-The TCB explicitly includes function resolution, Go source/type loading, SSA
-extraction and canonicalization, Lean export/lowering, manifest generation, formal
-semantics, the pinned runner and Lean toolchain, and any expressly approved trusted
-generator. Passing tests and matching hashes do not prove that TCB correct. Claims
-remain limited to the named entrypoint and stated subset; they do not extend to the
-whole module, whole application, GoTT compiler, or unconditional compiled code.
+## Evidence returned by a successful bundle check
 
-### Axiom boundary
+`VerifySpecBundleWithEvidence` returns a `BundleEvidence` only on
+`LeanImplementationLevel` success. It includes:
 
-The runner requires exactly one complete, well-formed report for every declaration
-in the authenticated closure. A declaration reported as having no axioms, or only
-these standard axioms, may pass:
+- spec ID, binding digest, Go entrypoint identity, package/name/input/result
+  metadata, and exact extracted source files with digests;
+- canonical semantic IR, runtime source, generated types, generated
+  implementation, lowering metadata, and their digests;
+- canonical app module bytes/digests, app-bundle digest, contract, manifest,
+  compile order, closure, and per-declaration axiom reports;
+- pinned Lean toolchain/executable identity, runner binding, standard/observed
+  standard axioms, ELAN home, and workspace binding.
 
-```text
-propext
-Classical.choice
-Quot.sound
-```
+Before returning, the public boundary reauthenticates evidence against a fresh
+resolution/extraction/lowering run and the supplied binding. Failures always
+return `Unsupported`, zero evidence, and an error wrapping `ErrUnsupported`.
 
-Observed axiom use is recorded in evidence and included in the claim's TCB.
-`sorryAx`, any unexpected or unlisted axiom, and missing, duplicate, extra, or
-malformed reports fail closed. An axiom-clean report does not make a weak or
-self-rooted statement valid.
+The runner requires an axiom report for every closure declaration. Standard
+axioms `propext`, `Classical.choice`, and `Quot.sound` are recorded; `sorryAx`,
+unknown axioms, missing/duplicate/extra reports, or non-standard proof axioms
+fail closed.
 
-## In-repository usage
+## Domain and partiality assumptions by example
 
-On Linux, with the `leanbridge` build tag and the required pinned Lean toolchain
-available, the focused command is:
+- **dependencies:** `GoTTAppSpec.domain` conjoins
+  `DependenciesModel.tasksASCII` and `DependenciesModel.taskASCII` (the
+  explicit ASCII restriction over all generated task/owner/dependency strings
+  reachable by the runtime's ASCII `trimSpace`/`equalFold`) with
+  `DependenciesModel.dependenciesSatisfiedSafe`, the structural partiality
+  condition for loop fuel/indexing and recursive/helper safety. The proof is
+  therefore stated under the documented ASCII assumption where Go's Unicode
+  `strings` behavior can differ from the runtime model. Pointers are read-only,
+  so aliasing is unobserved. `Status` is compared by exact bytes to `done`;
+  invalid enum strings are handled defensively and are not a panic case. `int`
+  is signed 64-bit with `GoInt64` wrapping semantics.
+- **strategy:** the model uses `GoInt64` and byte-faithful `GoString` directly,
+  so `GoTTAppSpec.domain` is `True` (the operation is total and signed-64-bit
+  wrapping matches Go's 64-bit `int`). The receiver is passed as an explicit
+  method-expression parameter.
+- **modelbundle:** the model imports `model.Base` into `model.Policy`; the
+  shared definitions/theorems are reused in `model.Properties`. The domain is
+  universal (`True`) because the predicate is total over all byte strings,
+  `GoInt64`, and `bool`; unknown roles follow the model's default denial.
+- **rollout:** `RolloutModel` imports `GoTTGenerated.Types` value types
+  directly. Its auxiliary definitions are structurally fuel-decreasing on
+  slices (`containsFromAux`, `upsertFromAux`) and the range loop is proved by
+  its `Safe` predicate. `GoTTAppSpec.domain` is `applyRolloutSafe`, covering
+  loop fuel/index safety and nested recursive-helper safety. Slices start from
+  fresh clones/literals where mutation occurs, and the local `seen` map is used
+  without iteration; no input mutation or aliasing is claimed. Strings are
+  compared byte-for-byte; `GoInt64` operations match Go signed-64-bit wrapping.
+  `proof` equates implementation and model; `implementation_preserves_blocked`
+  derives a preservation property from that equality plus
+  `RolloutModel.applyRollout_preserves_blocked`.
+- **external-rich:** a separate Go module (`example.com/gott-external-rich`)
+  replaces GoTT to the repository root in development; it owns its model
+  modules and supplies their exact embedded source bytes and pinned SHA-256
+  digests through `specs.go`. The domain is universal (`True`)
+  for this total predicate over `GoInt64`, byte-faithful strings, and struct
+  values, with `model.Base` shared through real Lean imports.
+- **backoff / external:** legacy single-file signed-Int64 comparison examples;
+  the generated contract uses explicit signed-int64 bounds, and the public
+  `VerifySpec` path remains compatibility-only for these simple threshold
+  specs.
+- **restartcap:** relocated fixed internal compatibility binding, pinned to its
+  exact existing source/IR/spec/implementation hashes; no second specification
+  is created for the same property.
+
+## Running focused verification
+
+From the repository root, with the pinned Lean toolchain on `PATH` (Linux):
 
 ```sh
-go test -tags leanbridge ./examples/selfcontained/backoff
+go test ./examples/selfcontained/dependencies ./examples/selfcontained/strategy \
+  ./examples/selfcontained/modelbundle ./examples/selfcontained/rollout \
+  -run VerifySpecBundle -count=1
+
+(cd examples/selfcontained/external-rich && go test . -run VerifySpecBundle -count=1)
+
+go test -tags leanbridge ./examples/selfcontained/backoff -count=1
+go test -tags leanbridge ./internal/leanbridge \
+  -run '^TestVerifySpecRealRestartCapReached$' -count=1
+(cd examples/selfcontained/external && go test -tags leanbridge ./... -count=1)
 ```
 
-This command was run successfully for the BackoffReady entrypoint; the result is
-limited to that entrypoint and its stated TCB.
+Negative/tamper coverage for the public bundle API lives in
+`leanbridge/spec_bundle_test.go` and `internal/leanbridge/general_test.go`;
+unsupported-shape and feature-isolated rejection coverage lives in
+`internal/gosem/regression_test.go`, with real Lean compilation coverage in
+`internal/leanlower/lower_test.go` and bundle runner tests.
 
-## External consumer-module usage
+## Fail-closed boundary
 
-`examples/selfcontained/external` is a separate module. Its `go.mod` intentionally
-uses a local replacement for repository development:
-
-```go
-module example.com/gott-external
-
-go 1.26.8
-
-require github.com/DustinEwan/GoTT v0.0.0
-
-replace github.com/DustinEwan/GoTT => ../../..
-```
-
-Its external test package imports both the consumer function and GoTT's public
-facade. The consumer embeds its own `gottspec/external.lean` and supplies the exact
-string and reviewed hash in `SpecBinding`; no repository-internal package or path is
-part of the public contract. The local `replace` directive is development setup, not
-a published-version resolution strategy.
-
-The command from that module directory is:
-
-```sh
-cd examples/selfcontained/external
-go test -tags leanbridge ./...
-```
-
-On Linux this selects the `leanbridge && linux` test. The external-module tagged
-test passes with the public facade, supported resolver/exporter/runner behavior,
-and pinned Lean toolchain; the result is limited to ExternalThresholdReached.
-
-## Fail-closed behavior and scope
-
-Invalid or nil test/binding inputs, missing or malformed hashes, source/spec/
-implementation/manifest mismatches, ambiguous functions, unsupported SSA or domains,
-missing tools, runner/IO/backend errors, weak results, invalid axiom reports, and
-cleanup failures all return `Unsupported` with an error wrapping `ErrUnsupported`.
-They return no structured evidence and never skip the selected verification or fall
-back to TT, synthetic/self-rooted proofs, external application code, or a persistent
-registry.
-
-The two app-owned examples are self-contained within this repository and require
-no external application repository. `examples/selfcontained/restartcap`
-(`RestartCapReached`) is a relocated fixed internal compatibility binding, not a
-newly app-owned example; its internal specification/binding must remain passing
-and no second specification is created for the same property. Future entrypoint
-shapes are outside this slice, and the entrypoint scope is deliberate:
-whole-application/CLI verification and RestartCap specification re-ownership are
-explicitly out of scope.
+Invalid or nil test/binding inputs, empty/duplicate modules, missing/malformed
+hashes, source digest tampering, import cycles or specification-closure
+implementation imports, unsupported Go shapes, missing tools, Lean compile/contract/axiom failures,
+evidence reauthentication mismatches, and cleanup failures all return
+`Unsupported` with an error wrapping `ErrUnsupported` and zero evidence. No
+synthetic proof, TT fallback, persistent registry, or skipped real check is
+permitted.
