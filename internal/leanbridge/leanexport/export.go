@@ -233,6 +233,99 @@ func ExportFunction(function *ir.Function, declaration string) ([]byte, error) {
 	return Export(function, declaration)
 }
 
+// ExportSigned64Geq renders only the approved comparison shape for a caller-
+// supplied signed 64-bit binding: one Int parameter, the constant 3, one Geq
+// result, and its return. The binding layer owns width and domain semantics;
+// this exporter adds no arithmetic, coercion, overflow behavior, specification,
+// or proof.
+func ExportSigned64Geq(function *ir.Function, declaration string) ([]byte, error) {
+	if function == nil {
+		return nil, fmt.Errorf("cannot export a nil function")
+	}
+	if err := ir.ValidateFunction(function); err != nil {
+		return nil, fmt.Errorf("invalid function IR: %w", err)
+	}
+	if err := validateSigned64LeanDeclaration(declaration); err != nil {
+		return nil, err
+	}
+	if len(function.Blocks) != 1 || function.Entry == nil || function.Entry != function.Blocks[0] {
+		return nil, fmt.Errorf("exactly one entry block is required")
+	}
+	entry := function.Entry
+	if len(entry.Successors) != 0 {
+		return nil, fmt.Errorf("control-flow successors are unsupported")
+	}
+	if len(function.Signature.Params) != 1 || function.Signature.Params[0] != ir.TypeInt {
+		return nil, fmt.Errorf("exactly one TypeInt parameter is required")
+	}
+	if len(function.Signature.Results) != 1 || function.Signature.Results[0] != ir.TypeBool {
+		return nil, fmt.Errorf("exactly one TypeBool result is required")
+	}
+	if len(function.Values) != 3 {
+		return nil, fmt.Errorf("exactly three values are required: parameter, constant, and instruction result")
+	}
+	if len(entry.Instructions) != 2 {
+		return nil, fmt.Errorf("exactly two instructions are required: Geq and return")
+	}
+
+	var parameter, constant, result *ir.Value
+	parameterCount, constantCount, resultCount := 0, 0, 0
+	for _, value := range function.Values {
+		switch value.Kind {
+		case ir.ValueParameter:
+			parameterCount++
+			parameter = value
+			if value.Type != ir.TypeInt {
+				return nil, fmt.Errorf("parameter value %q is not TypeInt", value.ID)
+			}
+		case ir.ValueConstant:
+			constantCount++
+			constant = value
+			if value.Type != ir.TypeInt || value.Constant == nil || value.Constant.Type != ir.TypeInt {
+				return nil, fmt.Errorf("constant value %q is not a valid TypeInt constant", value.ID)
+			}
+			if value.Constant.Int != 3 {
+				return nil, fmt.Errorf("constant value %q is not exactly 3", value.ID)
+			}
+		case ir.ValueInstruction:
+			resultCount++
+			result = value
+			if value.Type != ir.TypeBool {
+				return nil, fmt.Errorf("instruction result value %q is not TypeBool", value.ID)
+			}
+		case ir.ValuePhi:
+			return nil, fmt.Errorf("phi values are unsupported")
+		default:
+			return nil, fmt.Errorf("value %q has unsupported kind %s", value.ID, value.Kind)
+		}
+	}
+	if parameterCount != 1 || constantCount != 1 || resultCount != 1 {
+		return nil, fmt.Errorf("function values must contain exactly one parameter, constant, and instruction result")
+	}
+	for _, instruction := range entry.Instructions {
+		if instruction.Op == ir.OpPhi || instruction.Phi != nil {
+			return nil, fmt.Errorf("phi instructions are unsupported")
+		}
+	}
+
+	geq := entry.Instructions[0]
+	ret := entry.Instructions[1]
+	if ret.Op != ir.OpReturn || ret.Result != nil || len(ret.Operands) != 1 || ret.Operands[0] != result {
+		return nil, fmt.Errorf("final instruction must return the Geq result with no result value")
+	}
+	if geq.Op != ir.OpGeq || geq.Result != result || len(geq.Operands) != 2 {
+		return nil, fmt.Errorf("first instruction must be Geq producing the registered Bool result")
+	}
+	if geq.Operands[0] != parameter || geq.Operands[1] != constant {
+		return nil, fmt.Errorf("Geq operands must be the parameter followed by the constant 3")
+	}
+
+	// A Lean comparison is a Prop. Make the decision explicitly so the
+	// definition has the IR's Bool result type.
+	output := fmt.Sprintf("def %s (arg0 : Int) : Bool :=\n  if arg0 >= (3 : Int) then true else false\n", declaration)
+	return []byte(output), nil
+}
+
 func leanOperand(value *ir.Value, names map[*ir.Value]string, constants map[*ir.Value]bool) string {
 	if constant, ok := constants[value]; ok {
 		if constant {
@@ -241,6 +334,35 @@ func leanOperand(value *ir.Value, names map[*ir.Value]string, constants map[*ir.
 		return "false"
 	}
 	return names[value]
+}
+
+// validateSigned64LeanDeclaration applies a deliberately conservative ASCII
+// grammar to every dot-separated component. Each component starts with an
+// ASCII uppercase letter and continues with ASCII letters, digits, underscores,
+// or apostrophes. Export continues to use validateLeanDeclaration unchanged.
+func validateSigned64LeanDeclaration(declaration string) error {
+	if declaration == "" {
+		return fmt.Errorf("Lean declaration name is empty")
+	}
+	for _, component := range strings.Split(declaration, ".") {
+		if component == "" {
+			return fmt.Errorf("Lean declaration name has an empty component")
+		}
+		for index := 0; index < len(component); index++ {
+			char := component[index]
+			if index == 0 {
+				if char < 'A' || char > 'Z' {
+					return fmt.Errorf("Lean declaration component %q must start with an ASCII uppercase letter", component)
+				}
+				continue
+			}
+			if !((char >= 'A' && char <= 'Z') || (char >= 'a' && char <= 'z') ||
+				(char >= '0' && char <= '9') || char == '_' || char == '\'') {
+				return fmt.Errorf("Lean declaration component %q contains unsupported character %q", component, char)
+			}
+		}
+	}
+	return nil
 }
 
 func validateLeanDeclaration(declaration string) error {

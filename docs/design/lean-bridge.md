@@ -1,224 +1,194 @@
-# Source-faithful Lean verification with test-site bindings
+# Standalone GoTT Lean entrypoint verification
 
-## Status and current hard blockers
+> **Corrected scope — mandatory, not abandoned:** the objective is Lean
+> verification of specific, already implemented Go example entrypoints. It is
+> **not** verification of entire applications, programs, or the GoTT compiler.
+> Each verification test names one supported Go function and one specification,
+> extracts that function's source/SSA, and checks that implementation against an
+> authoritative specification. Every claim is limited to that entrypoint, the
+> supported subset, and the stated trusted computing base (TCB).
+>
+> **Current status:** D0 is complete and independently approved by verifier
+> **sub169** (`VERDICT: PASS`); the final B1/E1 documentation gate is **sub180**,
+> and both are distinct from independent reviewer **sub168**'s constrained **A1
+> architecture** `APPROVE`, subject to the mandatory constraints below. B1/E1 are
+> complete only for standalone binding/manifest mechanics, and S1 retains its
+> artifact-local **PARTIAL** evidence. X1's internal pinned-runner/backend
+> integration has final static `APPROVE` from **sub193**; **sub192**
+> independently executed the default focused runner tests with PASS and the real
+> tagged `RunnerReal` test with PASS in two runs, and verified the Linux
+> build-tag fix. P1 has final static `APPROVE` from **sub197** and executed PASS
+> from **sub196**. The real public
+> `VerifySpec(t, restartcap.RestartCapReached, GOTTRestartCapReachedSpecID)`
+> call returned exactly `LeanImplementationLevel` (`Lean implementation-level`)
+> with nil error for `GOTT-RESTART-CAP-REACHED-001`. This is a scoped
+> named-entrypoint production result only. The authorized T1/F1/A2 slices are
+> now **complete for this named entrypoint**, with static reviews and
+> independent focused test runs distinguished below. **R1**, **C1**, and
+> **V1** are also **complete for this named entrypoint only**: `sub219`'s
+> sequential regression matrix passed, `sub221` gave a slice-local static
+> `APPROVE`, and `sub220` gave a slice-local scoped `PASS`; see section 4. These
+> records are not whole-application/GoTT-compiler verification, overall
+> completion, or a `team_victory_audit`; no commit or push is authorized or
+> claimed, and microPi remains unchanged. This documentation edit records no new
+> implementation or test execution; prior static reviews and executed focused Go
+> tests remain distinct.
+>
+> **microPi is reference material only.** Do not modify microPi, require upstream
+> microPi commits or metadata, or make the old microPi-backed production path a
+> prerequisite. Its metadata gaps affect only that old path and are not blockers
+> to the standalone GoTT design below. This Lean entrypoint verification remains
+> mandatory and must not be replaced by the old path or by synthetic mechanics.
 
-This document is the architecture contract for the Lean bridge. It is a
-documentation-only slice: it does not claim that a Lean proof, a source-fidelity
-link, or production microPi verification has been completed.
+The [implementation plan](lean-verification-plan.md) and [shared task
+board](verification-board.md) record the remaining work. Their task-local
+statuses do not constitute overall completion.
 
-The desired integration is **Lean-only**. GoTT's TT backend is **inactive and
-incomplete for this integration**, not deprecated or abandoned. Existing TT
-code and tests remain active regression evidence for their existing, separately
-scoped claims; they are not part of the new Lean proof path and cannot be used
-as Lean bindings or Lean proof evidence. No new TT backend and no parallel
-Lean/TT specification for the same property are part of this work.
+## 1. One standalone GoTT-owned path
 
-The following facts about the pinned microPi environment are blocking facts,
-not details to be worked around:
-
-- Pinned microPi **schema 1 has no semantic domains**. A manifest without an
-  authoritative domain cannot be made verifiable by guessing a domain from a Go
-  type, a Lean type, or a free-form `go` field.
-- **`TW-RESTART-CAP-REACHED` is absent** from the pinned authoritative microPi
-  specification/manifest metadata. The restart-cap call shown below is a
-  **hypothetical future binding only and is not resolvable today**.
-- **`TW-WATCHDOG-RESTARTS-BOUNDED` is not a substitute**. It is a transition
-  invariant, not a pure helper equivalence for `restartCapReached`; substituting
-  it would change the property being proved.
-- A real implementation-level microPi claim additionally lacks the required
-  production provenance/source-fidelity link.
-
-Consequently, a real restart-cap `VerifySpec` request must fail closed with
-**Unsupported**. It must not silently fall back to the watchdog spec, invent a
-semantic domain, use a synthetic manifest as though it were microPi metadata,
-or report a production proof. The real restart-cap end-to-end slice is
-**currently BLOCKED** by the missing authoritative specification theorem,
-semantic domain, and provenance. That real slice remains a **mandatory
-completion criterion**: actual pinned-manifest generation, a positive
-kernel-checked Lean proof with a source-fidelity/TCB argument, and the
-specified tamper rejection are all required. Synthetic mechanics cannot
-satisfy or substitute for that criterion. Missing Lean, tooling, metadata, or
-generation prerequisites fail the selected check/slice and prevent overall
-completion; no blocker waives any vertical slice.
-
-## 1. One implementation path
-
-There is one implementation path, not competing extraction frontends:
+The target path is:
 
 ```text
-Go source
+one GoTT example function value + one GoTT-owned specification reference
   -> GoTT source loading and SSA extraction
-  -> source-faithful Lean binding
-  -> Lean proof against the authoritative specification
+  -> explicit GoTT-owned Lean semantic domain and binding
+  -> ephemeral generated manifest
+  -> pinned Lean proof of the named implementation entrypoint
+  -> source-fidelity/TCB evidence and complete axiom audit
 ```
 
-The test binds the implementation entrypoint and specification ID **at the test
-site**:
+The intended production test-site API is:
 
 ```go
-// Hypothetical future binding only: TW-RESTART-CAP-REACHED and its semantic
-// domain are absent from pinned microPi schema 1, so this is not resolvable
-// today and must not be presented as a current production verification test.
-leanbridge.VerifySpec(
-    t,
-    RestartCapReached,             // Go implementation entrypoint
-    "TW-RESTART-CAP-REACHED",      // future authoritative Lean spec ID
-)
+leanbridge.VerifySpec(t, implementationFunction, goTTSpecID)
 ```
 
-The function value identifies the Go entrypoint; the spec ID identifies the
-authoritative Lean specification. The initial API is:
+The function value names exactly one Go implementation entrypoint. The
+specification reference names exactly one authoritative, GoTT-owned Lean
+specification. There is no general caller-extensible entrypoint registry and no
+caller-supplied self-proof. A small reviewed implementation binding may fix the
+pair for one specific function identity and its sole GoTT-owned spec/domain. For
+the approved first slice, that binding is fixed and reviewed, and resolution
+must use `ResolveFunction`. The binding is not a microPi registry and cannot
+supply a proof or expected outcome. The test still names both sides, and
+mismatched pairs fail closed. Resolution must produce a unique
+package/function identity, reject wrappers, ambiguous identities, methods, and
+unsupported signatures or SSA constructs, and fail closed on missing or
+malformed evidence.
 
-```go
-leanbridge.VerifySpec(t, implementationFunction, specID)
-```
+The real public P1 call for the approved named entrypoint returned exactly
+`LeanImplementationLevel` with nil error. For unsupported entrypoints,
+malformed evidence, weak/invalid results, or execution failures, the API still
+fails closed as `Unsupported`; that failure policy does not erase the separately
+scoped P1 success.
 
-The harness must resolve the function value to a unique Go package/function and
-reject wrappers, ambiguous identities, unsupported methods, and other
-unsupported entrypoints. It then loads that package with `go/packages`, extracts
-the function with `go/types` and SSA, and binds that same implementation to
-Lean. Missing or ambiguous source identity, declaration metadata, semantic
-domain, or proof metadata fails closed.
+## 2. Sole specification and semantic domain
 
-There is **no persistent GoTT registry**. The current microPi manifest's
-free-form `go` field is not needed as a Go entrypoint registry: the test-site
-function value supplies the implementation identity. This does not eliminate
-the authoritative upstream spec/registry requirement for a reliable Lean
-declaration, statement hash, theorem, and semantic domain.
+For each isolated standalone scenario, GoTT must own **one** Lean specification
+and **one** explicit semantic domain. The scenario must be an isolated entrypoint
+with **no TT counterpart**. The Lean proof must not consume, reproduce, or use a
+parallel microPi specification for the same property. Similar isolated
+scenarios are recreated in GoTT rather than imported from microPi.
 
-## 2. Authoritative metadata and ephemeral manifests
+**A1 architecture constrained `APPROVE` by independent reviewer `sub168`: the
+existing genuine GoTT example
+`examples/micropi/restartcap.RestartCapReached(restarts int) bool`, with
+`maxTeamworkRestarts=3`.** The approved exact source/SSA scope is that existing
+function and constant, not an invented fixture. A1 approves architecture only.
+The current A1-approved repository artifacts are retained:
+`internal/leanbridge/leanexport/export.go`,
+`internal/leanbridge/leanexport/export_test.go`, and
+`internal/leanbridge/gottspec/restartcap.lean`. Their S1/X1 reviews are
+artifact-local only and do not establish production verification. The following
+constraints are mandatory:
 
-A real verification request requires an authoritative upstream record containing,
-at minimum:
+1. **Width and fixed binding.** Verify `strconv.IntSize == 64` before
+   `ResolveFunction`/resolution and before export; fail closed as `Unsupported`
+   otherwise. The fixed reviewed binding identifies exactly this
+   function/spec/domain pair. Go `int` must not silently become Lean `Nat` or
+   `Int`: the single parameter is explicitly represented as a signed `int64`
+   with exact range `[-9223372036854775808, 9223372036854775807]`, and the only
+   constant is `3` as Lean `Int`. Comparison is signed `>=`, including negative,
+   boundary, and above-cap values; no overflow reinterpretation is allowed.
 
-1. the spec ID and exact Lean declaration;
-2. the authoritative theorem/statement and its declaration hash;
-3. the semantic domain, including the mapping of Go types and values (for
-   example, Go `int` versus Lean `Nat`) rather than an implicit coercion or
-   type-based guess; and
-4. enough provenance to establish the source-fidelity/TCB argument in section 6.
+2. **Narrow exporter whitelist.** A separate exporter accepts **only** one block,
+   an `(int)->bool` function, one parameter, one `Int` constant equal to `3`, one
+   `OpGeq(bool)` with operands parameter then constant, and one final `Return`.
+   It rejects any other blocks, values, instructions, successors, phi nodes, or
+   operations. It emits `arg0 : Int` and the approved Bool-valued body
+   `if arg0 >= (3 : Int) then true else false`, with a conservative declaration
+   grammar requiring each dot-separated component to start with an ASCII
+   uppercase letter. The original Bool-only exporter still cannot accept the
+   entrypoint and must fail closed as `Unsupported`; it must not coerce the
+   function to Boolean or change semantics. The signed exporter and its tests
+   are retained artifact-local mechanics. X1's separate internal pinned-runner
+   evidence is independently reviewed as recorded in section 4; it is
+   runner/backend integration, not by itself public production proof. The public
+   P1 result is recorded separately below.
 
-The manifest is **ephemeral**. Lean-enabled test setup or CI generates it from
-the pinned microPi environment and pinned Lean toolchain into a temporary
-directory. GoTT does not commit or hand-maintain a generated registry/manifest.
-Generation must be deterministic: CI or the integration check generates twice in
-independent temporary directories and compares the outputs byte-for-byte. The
-session must clean up its temporary artifacts on success and failure.
+3. **Independent specification and equivalence.** The new sole GoTT-owned spec
+   returns `false` when `restarts < 3` and `true` otherwise. The equivalence
+   theorem relates that result to the extracted implementation and includes
+   **both** Int64 bounds, `-9223372036854775808 <= restarts` and
+   `restarts <= 9223372036854775807`, as hypotheses. Its proof must use
+   `by_cases` on `restarts < 3`. No `True`, self-rooted, self-referential,
+   weak/vacuous-result, or out-of-domain statement or claim is acceptable.
 
-A synthetic manifest may be used only in an explicitly labeled GoTT unit fixture
-for mechanics. It is not authoritative microPi metadata and cannot make a real
-microPi request resolvable. In particular, synthetic positive proofs and tamper
-tests are **mechanics-only**, never production verification, and cannot satisfy
-or substitute for the real restart-cap end-to-end completion criterion.
+No microPi implementation or specification is imported or used as evidence.
+microPi is reference material only: no upstream commit, metadata, or runtime path
+is required, and the old microPi-backed production path is not a prerequisite.
+B1/E1 have now confirmed the standalone source/SSA, constant/function binding,
+target `int` width, and deterministic manifest mechanics. The scoped public P1
+result and completed T1/F1/A2 named-entrypoint evidence are recorded in
+section 4; final R1/C1/V1 slice-local records are complete in section 4. No synthetic fixture,
+TT-overlapping example, or int semantics substitution is authorized.
 
-## 3. Test and execution contract
+## 3. Ephemeral artifacts and source fidelity
 
-Untagged `go test ./...` runs ordinary unit and synthetic-mechanics tests only.
-It does **not** run real integration: `TestRealMicroPiManifestGenerationStructuralOnly`
-requires the `leanbridge` build tag and a pinned `GOTT_MICROPI_DIR`. A passing
-untagged full suite therefore does not include or establish real Lean/microPi
-verification. The explicitly selected real test is mandatory and never skips:
-it checks `GOTT_MICROPI_DIR` first and fails with `t.Fatal` for an empty value,
-unsupported platform or process primitives, root execution, missing tools, or
-any other prerequisite. The skip helpers in the ordinary platform-specific test
-files are only for synthetic unit tests.
+Lean-enabled test setup generates the manifest ephemerally in a test temporary
+directory from the approved GoTT-owned specification, semantic domain, and
+pinned tool metadata. Generation must be deterministic and clean up on success
+and failure. The ephemeral JSON contains deterministic hashes of the **exact
+source bytes, canonical-IR bytes, and specification bytes**, and verification
+must check the exact bytes. Expected hashes must be anchored to the fixed
+reviewed binding or an immutable reviewed manifest before generation; computing
+new trust anchors from untrusted input during generation is forbidden because it
+would permit pre-generation laundering. Generated manifests and registries are
+not persistent GoTT data. The retained GoTT-owned artifact is
+`internal/leanbridge/gottspec/restartcap.lean`; no generated manifest is checked
+in or added by this documentation slice. The retained specification does not
+constitute an ephemeral production manifest or source-fidelity evidence.
 
-Before logging `Structural only`, the selected test calls the existing
-`ResolveFunction(restartcap.RestartCapReached)` and requires nonnil resolved
-package/SSA/IR, source path and SHA-256, and a nonempty supported IR/SSA body.
-It does not substitute synthetic fixtures or invent a proof.
+An implementation-level Lean claim requires either:
 
-The required real structural CI command is separate and explicitly tagged, with
-the pinned checkout supplied through `GOTT_MICROPI_DIR`:
+1. **exact-source reconstruction**, including a kernel-checked connection between
+   the Lean implementation and the pinned Go source; or
+2. an **explicitly approved trusted-generator TCB**, with a versioned generator
+   pinned to source and artifact hashes.
 
-```sh
-GOTT_MICROPI_DIR=/absolute/path/to/pinned/microPi \
-  go test -tags=leanbridge ./internal/leanbridge \
-  -run '^TestRealMicroPiManifestGenerationStructuralOnly$' -count=1 -v
-```
+Source hashes, manifests, annotations, generated artifacts, deterministic
+outputs, and passing tests are consistency or engineering evidence, not
+substitutes for that connection. The documented TCB explicitly names the
+**resolver, extractor, exporter, manifest generator, and runner**, as well as the
+Go toolchain, formal Go semantics, pinned Lean, and trusted generator when option
+2 is used. Neither `GenerateManifest` nor a `GOTT_MICROPI_DIR` fallback is
+permitted. No claim is an unconditional proof about compiled machine code.
 
-CI must run that tagged command in addition to the ordinary regression suite.
-Every required generation/proof check is mandatory. A missing Lean installation,
-toolchain, declaration, semantic domain, proof, proof-checking result, or other
-generation prerequisite **fails the selected check/slice; it is never a skip**.
-No missing prerequisite can permit overall completion. Focused or tagged
-invocations are additional required checks, not alternatives that waive the
-ordinary suite.
+## 4. Genuine proofs, negative checks, and axioms
 
-The tagged test has two independent claim scopes. Its exact `Structural only`
-line applies only to the successful source/SSA extraction plus deterministic
-manifest-generation scope, for which no proof was requested; it is followed by
-the source path, source SHA-256, manifest byte SHA-256, and the TCB limitation.
-A separate exact `Unsupported` line applies only to the verification-readiness
-request, which is rejected because real schema 1 lacks semantic domains. A
-failed verification request is never converted to `Structural only`;
-`Unsupported` retains precedence for that separate request. The deterministic
-double-generation and cleanup checks remain mandatory.
+A positive proof must establish the named, nontrivial entrypoint property using
+the actual extracted implementation. A `True` theorem, a proof rooted in the
+implementation's own term, `ProofRefl` over that same term, or another
+self-referential construction is not acceptable evidence, even if Lean accepts
+it and its axiom report is empty.
 
-Ordinary direct Go boundary tests are supplementary engineering and regression
-checks. They are not TT proofs, Lean proofs, source-fidelity evidence, or
-substitutes for formal verification, and they need not cover every possible
-input.
-
-## 4. Claim labels and deterministic precedence
-
-Each verification request or standalone direct-Go result has one exact label
-and a scope describing the pinned entrypoint, spec ID, source/artifact hashes,
-fixtures, and TCB. One test may exercise independent requests without merging
-their labels. Labels are assigned per
-verification request (or per standalone direct-Go test), not aggregated across
-independent requests. A successful request for one property cannot erase a
-failure for another property.
-
-The precedence is a total order. The first applicable rule wins:
-
-| Precedence | Exact label | Required meaning |
-| --- | --- | --- |
-| 1 (highest) | **Unsupported** | Any required step for the requested claim failed or is unavailable: entrypoint resolution, source identity, extraction, binding, manifest/declaration validation, semantic-domain mapping, source-fidelity/TCB validation, Lean execution, proof checking, or axiom auditing. Malformed or missing evidence also fails closed. |
-| 2 | **Lean implementation-level** | Lean checked the property of the pinned Go entrypoint using exact-source reconstruction or an explicitly approved trusted-generator TCB, and the proof and axiom audits passed. |
-| 3 | **Model-level** | Only the authoritative Lean model/specification was proved, with a passing axiom audit; no implementation source-fidelity claim is made. |
-| 4 | **Differential** | Compiled Go and generated Lean outcomes agree on named fixtures; this is finite differential evidence, not a proof. |
-| 5 | **Structural only** | GoTT extracted source/SSA provenance without proving the requested property, and no higher-precedence result applies. |
-| 6 (lowest) | **Direct Go only** | Only direct compiled-Go behavioral witnesses exist for the scoped request. This is a supplementary engineering/regression result, not formal or exhaustive assurance. |
-
-Thus **Unsupported wins over Structural only, Direct Go only, Differential,
-Model-level, and every other overlap for the same request**. In particular, a
-passing direct Go test or a successful structural extraction cannot upgrade a
-failed `VerifySpec` request. A separately scoped model-only request may still
-report Model-level if it independently satisfies that request's requirements;
-it does not make the failed implementation-level request supported.
-
-These labels describe the requested claim, not a fallback for an unsuccessful
-request. **Structural only** is valid for an explicitly structural-only request
-whose extraction succeeded; if a requested Lean proof fails, the result is
-**Unsupported**, not Structural only. **Differential** is valid for a
-differential request whose named fixtures ran and agreed; a failed requested
-formal proof is **Unsupported**. **Direct Go only** is valid for a
-direct-Go-only request or standalone test, never as a fallback for a failed
-formal request.
-
-A standalone direct-Go test must be labeled **Direct Go only — supplementary
-engineering check** in its result/documentation. If it belongs to a synthetic
-fixture, it must additionally carry the synthetic mechanics-only label from
-section 7. Direct-Go-only results are never labeled Lean implementation-level,
-Model-level, Differential, Structural only, or production verification. Direct
-Go tests provide concrete witnesses only; they cannot turn a model-level or
-differential result into an implementation-level proof.
-
-Failure of an independent direct test fails that test/check and is reported for
-that test, but does not relabel a separately scoped formal request. Failure of
-a required step in the requested formal pipeline changes that request to
-**Unsupported**. No failed selected check may be omitted to permit completion.
-
-## 5. Lean proof and exact axiom policy
-
-Lean is the sole formal type theory and proof kernel for this integration. A
-proof run must use the pinned toolchain through an external subprocess and must
-include `#print axioms` for every theorem in the claim's proof closure. The
-runner audits the complete axiom report; malformed or unavailable output fails
-closed. It does not accept a substring search, a wildcard, or a partial report.
-
-The fixed permitted axiom allowlist is exactly:
+The approved design reuses the pinned **Lean 4.37.0** runner directly through an
+external subprocess, without Lake or microPi. It first compiles the actual
+implementation, independent specification, and proof. The runner then generates
+an **import-only** audit module that imports those compiled artifacts and emits
+`#print axioms` for the relevant proof closure. It parses and audits the complete
+report; missing or malformed output fails closed. The only permitted standard
+axioms are exactly:
 
 ```text
 propext
@@ -226,160 +196,242 @@ Classical.choice
 Quot.sound
 ```
 
-These are Lean's standard logical proposition extensionality, classical choice,
-and quotient soundness axioms. They may be used only with their use recorded in
-the result and TCB; they are not permission to add spec-specific axioms. A proof
-with no axioms is also accepted. The runner accepts only an empty set or a subset
-of those three exact identifiers.
+An empty report is also valid. `sorryAx` and every unexpected or unlisted axiom
+fail, and any accepted axiom use is recorded in the claim and TCB. Changing the
+allowlist requires architecture and TCB review. Missing Lean/tools, IO failures,
+and backend failures return `Unsupported`; they never skip the selected check.
+Only `LeanImplementationLevel` is a successful implementation-level result. A
+passing audit never repairs a weak statement or a missing source-fidelity
+argument.
 
-**`sorryAx` always fails**, even if it appears alongside an allowed axiom. **Any
-unlisted axiom fails**, including optimization/internal axioms such as
-`Lean.ofReduceBool` and any future or newly introduced axiom. There is no
-per-test or per-spec allowlist extension in this contract. Changing the allowlist
-requires an explicit architecture and TCB review; until then, an unlisted axiom
-makes the result Unsupported. Passing `#print axioms` is necessary but does not
-replace source fidelity or the other claim requirements.
+Artifact-local S1 evidence and the artifact-local portion of X1 remain
+**PARTIAL** and separate from B1/E1 standalone mechanics. **sub176** gave S1 semantic `APPROVE`, and **sub175**
+recorded a positive compile with pinned Lean 4.37.0 plus expected compile `FAIL`
+for the `ge4` and constant-`true` tamper cases. For X1, **sub173** gave final
+`APPROVE`, and **sub172** repeatedly ran
+`go test ./internal/leanbridge/leanexport -count=1` with PASS and gofmt clean.
+The currently observed artifact-local theorem axioms are drawn from `propext`,
+`Classical.choice`, and `Quot.sound`, with no `sorryAx` observed.
 
-## 6. Source fidelity and TCB
+**X1 internal pinned-runner evidence — independently reviewed.** **sub193**
+gave final static `APPROVE` (a static review, not a test run). **sub192**
+independently executed the default focused runner tests with PASS and the real
+tagged `RunnerReal` test with PASS in two runs; the Linux build-tag fix was
+verified. The focused selections are
+`go test ./internal/leanbridge -run 'TestRestartCap.*Runner' -count=1` and
+`go test -tags leanbridge ./internal/leanbridge -run 'TestRestartCap.*RunnerReal' -count=1 -v`.
+Earlier **sub191**/background **bg104** reports are historical rather than the
+independent approval. The real run exercised actual extracted `RestartCapReached`
+-> B1 -> E1 -> internal pinned Lean backend and compiled `Implementation` +
+`Specification` before auditing the closure with `leanprover/lean4:v4.37.0`.
+`Implementation` and `Specification` depended on no axioms; the theorem reported
+exactly `[propext, Classical.choice, Quot.sound]`, with no `sorryAx`.
+`internal/leanbridge/entrypoint_manifest.go` records the runner TCB string
+`github.com/DustinEwan/GoTT/internal/leanbridge.runPinnedLean (pinnedLeanRunner; import-only #print axioms audit)`.
+This is internal runner/backend integration, separate from S1 artifact-local
+evidence, the artifact-local X1 exporter evidence, and B1/E1 standalone
+mechanics; it is not by itself public production proof.
 
-A generated Lean artifact alone does not prove anything about Go source. An
-**Lean implementation-level** claim requires either:
+**P1 public named-entrypoint production evidence.** **sub197** gave final
+static `APPROVE`, and **sub196** separately executed the real public test with
+PASS. The exact command
+`go test -tags leanbridge ./internal/leanbridge -run 'TestVerifySpecRealRestartCapReached' -count=1 -v`
+passed in **2.33s**. A subsequent independent root run of the same real focused test passed in **1.882s**. The real public call
+`VerifySpec(t, restartcap.RestartCapReached, GOTTRestartCapReachedSpecID)`
+returned exactly `LeanImplementationLevel` (string `Lean implementation-level`)
+with **nil error**. The specification ID is `GOTT-RESTART-CAP-REACHED-001`.
+An independent default-package run, `go test ./internal/leanbridge -count=1`,
+passed in **25.014s** **before the test-only log additions**. **sub195** also
+ran the real test after those log additions; no post-edit default-package rerun
+is claimed.
 
-1. **Exact-source reconstruction:** a kernel-checked theorem connects the Lean
-   implementation to the pinned Go source; or
-2. **Trusted generator:** a versioned generator with pinned source/artifact
-   hashes is explicitly approved as part of the TCB.
+The supported subset is signed Int64 `arg0 >= 3` returning Bool with body
+`if arg0 >= (3 : Int) then true else false`, and both explicit Int64 bounds:
+`-9223372036854775808 <= arg0` and `arg0 <= 9223372036854775807`. The domain is
+Go `int`, Lean `Int`, width 64 signed, with min/max
+`-9223372036854775808`/`9223372036854775807`. The toolchain is
+`leanprover/lean4:v4.37.0`.
 
-Source hashes, manifests, annotations, generated artifacts, deterministic
-generation, and passing tests are freshness or engineering checks, not
-substitutes for that link. The claim is conditional on the documented TCB,
-including Lean, the binding mechanism, the formal Go semantics, and the trusted
-generator when option 2 is used. It is not an unconditional proof about compiled
-machine code.
+Logged SHA-256 values are: canonical IR
+`626332d9d071431fa7091f4d21c1b9d72f7af258e90c052124696e3cd1d30390`; specification
+`0eea2bf24fbd8c6bb30dbb313ead61fc85a1f3fa337a5676d5735627279b579d`; source
+`66d6d880c7a24615918531faab19a1266feb378716808d9dd2e98843dd445085`; implementation
+`ab49b0d5de75b3a548eaf87be18551930f983f5abafe1076caf8a7260f9b6740`; manifest
+`1b760142d117787f4d91a56729fd8da46c1ae4f7b4150a68a16480239cd709a8`; combined
+source `66acfb8f5a91345b3438f624fb5e129bc03cb404e3efda2addfb41772180e510`; observed
+Lean executable `674e7425922f6c337df38afb90d0ea81903e99edd1eb57a13520dafa6b82b7ca`.
+The executable hash is machine-specific evidence, not a universal pinned binary
+hash. The full logged manifest TCB names `ResolveFunction`, `ExtractFunction`,
+`ExportSigned64Geq`, `newRestartCapManifestSession`, signed Lean `Int` with
+explicit bounds, and `runPinnedLean` with an import-only `#print axioms` audit.
+The closure audit reports Implementation with no axioms, Specification with no
+axioms, and the theorem exactly `[propext, Classical.choice, Quot.sound]`, with
+no `sorryAx`.
 
-Production microPi claims remain blocked until authoritative upstream spec
-theorem + semantic domain + provenance all exist and the source-fidelity/TCB
-argument is established. A synthetic fixture cannot satisfy or substitute for
-the mandatory real restart-cap completion criterion.
+Earlier synthetic orchestration tests established fail-closed handling of public
+weak/invalid results and cleanup failures. They remain mechanics-only evidence
+and do not turn fake public reports into positive proofs. P1 is a scoped
+named-entrypoint production result only, not whole-application/compiler
+verification or overall completion.
 
-**Same-UID trust boundary:** mode/snapshot locks are not a sandbox against a
-malicious same-UID generator that chmods/restores modes or uses pre-opened
-writable descriptors. Such attacks remain inside the trusted-generator TCB and
-are not claimed as sandbox defense; generation as root fails closed.
+**T1/F1/A2 named-entrypoint slice evidence — complete; final R1/C1/V1 evidence follows.**
 
-## 7. Synthetic GoTT fixtures: mechanics only
+- **T1:** **sub215** gave final static `APPROVE` but ran no tests. **sub214**
+  independently ran
+  `go test ./internal/leanbridge -run 'TestRestartCapT1|TestVerifySpecSyntheticFixedIDDispatchAndResultGate' -count=1 -v`
+  with PASS in **10.361s**. Public `VerifySpec` rejected wrong-function,
+  embedded-spec, source, implementation, specification, expected-result, and
+  proof-artifact tampering, plus width/out-of-domain tampering, with **zero
+  sentinel run calls**. Internal cases covered identity, missing bounds,
+  synthetic `True`, self-rooted proofs, unbounded claims, hash laundering, and
+  wrong shape. The public weak/invalid result gate rejected every result except
+  `LeanImplementationLevel`.
+- **F1:** **sub205** gave final static `APPROVE` but ran no tests. **sub206**
+  independently ran
+  `go test ./internal/leanbridge -run 'TestRestartCapF1' -count=1 -v` with PASS
+  in **0.709s**. Public missing-Lean, wrong-version-probe, no-follow `ELOOP` IO,
+  and unsupported-semantics cases returned `Unsupported`/`ErrUnsupported` at the
+  intended stages with no fallback.
+- **A2:** **sub203** approved initial fixes only. **sub207** then changed the
+  production runner map guard from `len > 0` to non-nil and made test expectations
+  literal, so a present empty non-nil map cannot bypass stdout comparison.
+  **sub211** gave a **fresh post-change static `APPROVE`** (not a test run), and
+  **sub210** independently ran
+  `go test ./internal/leanbridge -run 'TestRestartCapA2' -count=1 -v` with PASS
+  in **11.240s**: all **4 top-level tests and 30 subtests**, including public
+  invalid audits and the empty-map regression. Valid empty/allowed reports in
+  internal mechanics and the genuine P1 proof remain distinct; fake public
+  reports are rejection-only.
+- **Post-A2 genuine public Lean check:** **sub216** ran
+  `go test -tags leanbridge ./internal/leanbridge -run '^TestVerifySpecRealRestartCapReached$' -count=1 -v`
+  with PASS in **5.272s**. Public `VerifySpec` still returned
+  `LeanImplementationLevel` with nil error; the theorem reported only
+  `propext`, `Classical.choice`, and `Quot.sound`, with no `sorryAx`.
 
-Synthetic GoTT unit fixtures may exercise manifest generation/parsing,
-determinism, resolver failures, SSA characterization, Lean binding mechanics,
-proof-runner behavior, axiom auditing, positive proofs, and specific negative or
-tampered variants. Every such fixture must be labeled in its test name, result
-metadata, or accompanying documentation with:
+These results are complete only for the authorized named-entrypoint slice. They
+do not expand the earlier S1/X1 artifact-local or B1/E1 standalone statuses.
+Final R1/C1/V1 records below are likewise slice-local.
 
-```text
-Synthetic fixture — mechanics only; not production verification
-```
+**Final R1/C1/V1 evidence — complete only for the named
+`examples/micropi/restartcap.RestartCapReached` slice:**
 
-The label must make clear that any synthetic domain, declaration, manifest, or
-entrypoint is not authoritative microPi metadata. Synthetic results support
-mechanics tests only; they never satisfy or substitute for the real restart-cap
-end-to-end completion criterion and must never be reported as real microPi
-production verification. Real integration tests must generate the actual
-manifest from the pinned microPi checkout and Lean toolchain, must produce the
-positive kernel-checked Lean proof and source-fidelity/TCB argument, and must
-produce the specified negative tamper result and reject the tampered variant as
-**Unsupported**. No synthetic fallback is permitted for that real slice.
+- **R1 — complete (`sub219`; sequential; no files edited):** `go test ./... -count=1`
+  PASS, with 23 packages ok (`internal/leanbridge` **38.620s**,
+  `internal/integration` **35.561s**, `internal/ssaextract` **102.837s**);
+  `go test -race ./... -count=1` PASS, with all 23 packages ok, background
+  `bg105` exit 0 after harness timeout (`internal/integration` **195.024s**,
+  `internal/leanbridge` **156.921s**, `internal/ssaextract` **183.588s**);
+  `go vet ./...` PASS with no output; `test -z "$(gofmt -l .)"` PASS with no
+  output; and `git diff --check` PASS with no output.
+- **C1 — final static `APPROVE` (`sub221`), scoped only to
+  `examples/micropi/restartcap.RestartCapReached` and the GoTT
+  implementation/spec/backend/TCB:** source fidelity/hash anchors, no fallback,
+  the non-vacuous bounded proof, and T1/F1/A2 plus R1 evidence were approved.
+  C1 made no whole-application or compiler claim and was a static review, not a
+  test run.
+- **V1 — final scoped `PASS` (`sub220`):** ran exactly
+  `go test -tags leanbridge ./internal/leanbridge -run '^TestVerifySpecRealRestartCapReached$' -count=1 -v`
+  once, PASS in **2.209s**. Public `VerifySpec` returned exactly
+  `LeanImplementationLevel` with nil error for
+  `GOTT-RESTART-CAP-REACHED-001`; the signed Int64 `arg0 >= 3` Bool lowering,
+  logged hashes/full TCB (the P1 evidence above), and pinned Lean **4.37.0**
+  were checked. The theorem reported only `propext`, `Classical.choice`, and
+  `Quot.sound`, with no `sorryAx`.
 
-## 8. Vertical slices and ownership
+These are slice-local records only. They are **not** whole-application/compiler
+verification, overall completion, a `team_victory_audit`, a commit, or a push.
+No microPi change is authorized or claimed, and all prior X1/P1/T1/F1/A2
+evidence and distinctions remain unchanged.
 
-The approved scope remains intact. Current blockers do not remove, waive, or
-defer any slice; every slice remains mandatory for overall completion:
+The standalone B1/E1 evidence is:
 
-| Slice | Ownership / deliverable | Current contract |
-| --- | --- | --- |
-| 1. Architecture contract | `docs/design/lean-bridge.md`, `internal/leanbridge/README.md` | Record TT status, one-path architecture, test-site binding, ephemeral manifests, claim/TCB rules, current blockers, precedence, and axiom policy. |
-| 2. Ephemeral manifest workflow | `internal/leanbridge/manifest.go`, `runner.go`, tests | Generate the real manifest in a temporary directory from pinned microPi inputs; test determinism, missing tools, stale declaration hashes, and cleanup. Domain validation must fail closed. |
-| 3. Test-site binding API | `internal/leanbridge/verify.go`, `resolver.go`, tests | Implement `VerifySpec(t, fn, specID)`, unique function-value resolution, and fail-closed errors; no persistent GoTT registry. |
-| 4. Lean binding and proof runner | `internal/leanbridge/leanexport/`, `artifact.go`, tests | Implement source-faithful Lean binding, pinned Lean subprocess execution, and exact axiom audits; require exact-source reconstruction or an approved TCB. |
-| 5. Isolated Go fixture | `examples/micropi/restartcap/` and direct tests | Add a minimal Go entrypoint and optional behavioral tests, labeled supplementary only; implementation code remains separate from the authoritative spec. |
-| 6. Restart-cap slice | `internal/leanbridge/testdata/restartcap/`, `internal/integration/micropi_restartcap_test.go` | Characterize actual SSA and generate the actual manifest from the pinned microPi checkout/toolchain. The real end-to-end slice is a mandatory completion criterion requiring a positive kernel-checked Lean proof, a documented source-fidelity/TCB argument, and rejection of the specified tamper. It is **currently BLOCKED** by missing authoritative spec theorem/domain/provenance; the hypothetical call is not a current binding, and synthetic mechanics cannot satisfy or substitute for it. |
-| 7. Dependency and gate slices | Corresponding `testdata` and integration tests | Use test-site entrypoint bindings and explicit domain references; test edge cases and known semantic differences, including normalization/coercion differences, without hiding them. |
-| 8. Production provenance and docs | `internal/leanbridge/provenance*`, CI, `README.md`, `docs/design/` | Add production provenance and deterministic-generation checks; document exact claim boundaries before any original microPi production claim. |
-| 9. Quality gates | Repository-wide | Run focused and full normal/race tests, vet, formatting, Lean proof checks, and generation checks. Every gate is mandatory for overall completion; missing tools or generation prerequisites fail the applicable check/slice, and an unexecuted or failed gate cannot be treated as a pass or permit completion. |
+- **B1:** `internal/leanbridge/entrypoint_binding.go` and
+  `internal/leanbridge/entrypoint_binding_test.go` exist. Static challenger
+  **sub184** gave final `APPROVE` but ran no tests. Verifier **sub183** separately
+  ran `go test ./internal/leanbridge -run 'TestRestartCap.*Binding' -count=1`
+  with PASS, plus focused verbose confirmation; gofmt was clean.
+- **E1:** `internal/leanbridge/entrypoint_manifest.go` and
+  `internal/leanbridge/entrypoint_manifest_test.go` exist. Static challenger
+  **sub187** gave `APPROVE` but ran no tests. Verifier **sub186** separately ran
+  `go test ./internal/leanbridge -run 'TestRestartCap.*Manifest' -count=1`
+  with PASS, plus verbose confirmation; gofmt was clean. The reviewed
+  implementation SHA-256 is
+  `ab49b0d5de75b3a548eaf87be18551930f983f5abafe1076caf8a7260f9b6740`, and the
+  canonical IR SHA-256 is
+  `626332d9d071431fa7091f4d21c1b9d72f7af258e90c052124696e3cd1d30390`.
+  Deterministic generation/read-back/tamper/width/shape/IO/cleanup tests passed.
 
-The ordered work remains: explore and approve the architecture; implement
-validated ephemeral manifests; implement test-site resolution; implement the
-Lean binding/runner; add the isolated Go fixture; obtain the authoritative
-restart-cap spec theorem/domain/provenance; complete the real restart-cap and
-dependency/gate slices; add production provenance and deterministic checks;
-and run all quality gates. The current blocker does not permit skipping or
-redefining any of these steps. No commit or push is authorized by this
-architecture document.
+These B1/E1 results are complete only for standalone binding/manifest mechanics.
+They do not by themselves establish the separate public P1 result or final
+source-fidelity integration. P1's scoped public result and the completed
+T1/F1/A2 named-entrypoint evidence are recorded independently above; X1's
+internal runner result is also separate. Artifact-local S1/X1 and standalone
+B1/E1 evidence do not expand those scoped results; final R1/C1/V1 slice-local
+records are complete above.
 
-## 9. Scope and non-claims
+The retained acceptance criteria for the named-entrypoint slices are:
 
-Out of scope are a persistent GoTT registry or hand-maintained generated
-manifest; a second extraction frontend or SSA-versus-parser equivalence proof;
-exhaustive engineering tests offered as a substitute for source fidelity or
-formal proof; treating direct Go boundary tests as TT proofs; handwritten
-parallel Lean and TT specifications; manually copying microPi Lean definitions
-or expected outcomes into GoTT; a general Lean parser, full microPi Go-module
-import, or cgo FFI for proof-only checks; and treating an annotation, manifest,
-hash, generated artifact, or passing test alone as an implementation proof.
+- **positive proof:** a genuine kernel-checked proof passes with both Int64
+  bounds, a `by_cases` proof on `restarts < 3`, and a clean or explicitly allowed
+  relevant-closure axiom audit (recorded for the scoped P1 result above);
+- **tamper rejection:** changed source/identity, implementation, specification,
+  expected result, or proof is rejected as `Unsupported`, and synthetic
+  True/self-rooted constructions are not accepted as production evidence;
+- **wrong or weak evidence:** wrong width/shape, either missing Int64 bound,
+  weak/vacuous results, and out-of-domain claims are rejected;
+- **missing tooling and failures:** missing Lean, its pinned toolchain, required
+  executables, IO operations, or backends fails the selected check rather than
+  skipping it, and production verification fails closed as `Unsupported`;
+- **axiom audit tests:** allowed, missing, malformed, `sorryAx`, and
+  unexpected/unlisted-axiom reports produce the required outcomes; and
+- **final regression checks (R1, complete — sub219):** the full normal tests,
+  race tests, `go vet`, formatting, and full-diff checks are recorded above;
+  the focused T1/F1/A2 runs are also recorded above.
 
-Also out of scope are broad SSA/TT refactoring before a concrete Lean-backed
-slice demonstrates a need; whole-program, concurrent, filesystem, CLI, or
-arbitrary-Go verification; and starting `anyGatePassed` equivalence before its
-semantic differences are resolved.
+T1/F1/A2 are complete only for this named-entrypoint slice as detailed above.
+R1's sequential regressions and the final C1/V1 slice-local reviews are complete
+as recorded above. The A1 architecture approval itself ran
+no implementation or tests. X1's final static `APPROVE` is from **sub193**, while
+**sub192** executed the default focused runner tests and real tagged `RunnerReal`
+test (two passes) and verified the Linux build-tag fix. P1's final static
+`APPROVE` is from **sub197**, with executed PASS from **sub196**; **sub195** also
+ran the real test after the test-only log additions. No post-edit default-package
+rerun is claimed. For T1/F1/A2, static approvals **sub215**, **sub205**, and fresh
+post-change **sub211** are separate from independent executions **sub214**,
+**sub206**, and **sub210**; sub203's initial-only A2 review and sub207's changes
+are also distinct. Sub216's post-A2 genuine public Lean run is recorded above.
+This documentation reconciliation runs no new tests.
 
-## 10. Acceptance and verification
+## 5. Old microPi-backed path and TT claims
 
-This documentation-only iteration does not satisfy the overall objective. The
-overall acceptance criteria are mandatory and are not satisfied by this
-documentation-only slice:
+The old microPi-backed production path is not a prerequisite for, or evidence
+substitute for, this standalone design. Existing microPi code and tests do not
+make a current production proof claim. No microPi change, upstream metadata
+repair, restart-cap binding, or synthetic manifest can waive the standalone
+Lean objective.
 
-- TT is documented as inactive/incomplete for this integration, not deprecated;
-  Lean is the sole new proof kernel.
-- Tests bind function values and spec IDs at the test site; no persistent GoTT
-  registry exists.
-- Real manifests are generated ephemerally in temporary directories and are
-  deterministic; no checked-in generated manifest is required.
-- Resolution obtains source identity and the declared semantic domain
-  automatically, and missing or ambiguous metadata fails closed.
-- The real restart-cap end-to-end slice must provide actual pinned-manifest
-  generation, a positive kernel-checked Lean proof, a documented
-  source-fidelity/TCB argument, and the specified tamper rejection, reported as
-  a specific negative tamper result. These are mandatory completion criteria,
-  not future or optional acceptance items. The
-  slice is **currently BLOCKED** by missing authoritative spec/domain/provenance;
-  synthetic fixtures can demonstrate mechanics only and cannot satisfy or
-  substitute for this criterion.
-- Direct Go tests are labeled supplementary engineering checks, not formal or
-  exhaustive proof.
-- Production microPi claims remain blocked until authoritative provenance and
-  the required spec theorem/domain exist.
-- Existing GoTT tests remain passing. Every listed normal, race, Lean,
-  generation, vet, and formatting gate must actually run and pass for overall
-  completion; final reporting must identify executed and unexecuted checks, and
-  an unexecuted required gate is incomplete rather than a pass or a basis for
-  completion.
+Existing TT code, tests, and separately scoped claims remain unchanged and are
+regression evidence only for those claims. TT is not the new Lean proof kernel,
+a Lean binding, or a parallel specification for the same isolated property.
+This document does not alter those TT claims or their documentation.
 
-The following verification commands are mandatory for overall completion:
+## 6. Claim and completion rules
 
-```sh
-go test ./examples/micropi/... -count=1
-go test ./internal/integration -run 'MicroPi' -count=1
-go test ./internal/leanbridge -count=1 -v
-go test ./internal/ssaextract ./internal/tt ./internal/proofs/... -count=1
-go test ./... -count=1
-go test -race ./... -count=1
-go vet ./...
-test -z "$(gofmt -l .)"
-```
+Unsupported entrypoints, malformed evidence, weak/invalid results, and execution
+failures still produce **Unsupported** and fail closed. Structural extraction,
+differential execution, model-only TT proofs, direct Go tests, and synthetic tool
+mechanics cannot be upgraded into an implementation-level Lean proof. The
+separately recorded P1 success is limited to its named entrypoint and supported
+subset.
 
-Existing TT tests are regression checks only. Lean-enabled tests require the
-pinned toolchain; any missing Lean, tooling, metadata, or generation prerequisite
-fails the applicable check/slice rather than skipping it and prevents overall
-completion. CI must generate the manifest twice in temporary directories and
-compare outputs to verify determinism. Lean proof runs include `#print axioms`;
-`sorryAx` or any unlisted axiom fails the slice. A missing or failed required gate
-is not a passing or completed result.
+A successful result must name the single function, specification ID,
+source/canonical-IR/spec hashes, supported subset, toolchain, and explicit TCB.
+The recorded P1 result names `RestartCapReached`, `GOTT-RESTART-CAP-REACHED-001`,
+and the logged evidence above. Only `LeanImplementationLevel` is success for that
+scoped entrypoint. Failure of an independent test remains
+visible under that test; it cannot be hidden by a successful claim for another
+entrypoint.
+
+No task, review, test run, or documentation change may be reported as overall
+completion. Do not run or report a **team_victory_audit** as a completion claim.
+No commit or push is authorized without explicit approval.

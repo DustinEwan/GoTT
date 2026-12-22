@@ -1,6 +1,7 @@
 package leanbridge
 
 import (
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"path/filepath"
@@ -11,23 +12,27 @@ import (
 	"github.com/DustinEwan/GoTT/internal/ir"
 )
 
-// leanSpecVerificationBackend is intentionally not a Lean verifier yet. The
-// request checks below are useful integrity checks, but they do not establish
-// source-to-IR fidelity, an approved translation TCB, locked session tools, an
-// authoritative proof closure, or an independently bound semantic domain.
-// Consequently every request, including a well-formed one, remains Unsupported.
+// leanSpecVerificationBackend dispatches private GoTT requests to the pinned
+// RestartCap backend. Legacy synthetic requests remain Unsupported: their
+// hashes are integrity checks, not authentication or proof evidence.
 type leanSpecVerificationBackend struct{}
 
 func init() {
 	verifySpecBackend = leanSpecVerificationBackend{}
 }
 
-func (leanSpecVerificationBackend) Verify(specVerificationRequest) (VerificationResult, error) {
-	// Request/source/domain hashes detect corruption; they do not authenticate
-	// self-supplied identity. The production backend therefore performs no
-	// identity trust decision, reads no proof, and attempts no verification.
-	return Unsupported, verificationUnsupportedMessage(
-		"Lean production backend is unavailable: request hashes are integrity checks, not authentication; self-supplied request/domain/source identity is not trusted, no proof was attempted, and no approved TCB, locked session tools, authoritative proof closure, or domain binding exists")
+func (leanSpecVerificationBackend) Verify(ctx context.Context, request specVerificationRequest) (VerificationResult, error) {
+	if request.goTT == nil {
+		// Request/source/domain hashes detect corruption; they do not authenticate
+		// self-supplied identity. Legacy synthetic requests therefore never become
+		// production verification successes.
+		return Unsupported, verificationUnsupportedMessage(
+			"Lean production backend is unavailable for a legacy synthetic request: request hashes are integrity checks, not authentication; self-supplied request/domain/source identity is not trusted, no proof was attempted, and no approved TCB, locked session tools, authoritative proof closure, or domain binding exists")
+	}
+	if _, err := runRestartCapEntrypointBackend(ctx, request.goTT.binding, request.goTT.session); err != nil {
+		return Unsupported, verificationUnsupportedError("RestartCap GoTT backend", err)
+	}
+	return LeanImplementationLevel, nil
 }
 
 // validateSpecVerificationRequest is a synthetic integrity helper only. Hash

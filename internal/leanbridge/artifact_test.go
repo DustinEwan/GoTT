@@ -2,7 +2,6 @@
 package leanbridge
 
 import (
-	"context"
 	"crypto/sha256"
 	"errors"
 	"os"
@@ -10,7 +9,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/DustinEwan/GoTT/examples/micropi/restartcap"
 	"github.com/DustinEwan/GoTT/internal/ir"
 )
 
@@ -45,7 +43,7 @@ func newT5SyntheticRequest(t *testing.T) specVerificationRequest {
 func TestSyntheticLeanBackendAlwaysFailsClosed(t *testing.T) {
 	request := newT5SyntheticRequest(t)
 	backend := leanSpecVerificationBackend{}
-	result, err := backend.Verify(request)
+	result, err := backend.Verify(t.Context(), request)
 	if result != Unsupported || !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("valid synthetic request result/error = %q, %v; want Unsupported wrapping ErrUnsupported", result, err)
 	}
@@ -54,33 +52,9 @@ func TestSyntheticLeanBackendAlwaysFailsClosed(t *testing.T) {
 			t.Fatalf("backend error %q does not identify blocker %q", err, want)
 		}
 	}
-	result, err = backend.Verify(specVerificationRequest{})
+	result, err = backend.Verify(t.Context(), specVerificationRequest{})
 	if result != Unsupported || !errors.Is(err, ErrUnsupported) {
 		t.Fatalf("invalid synthetic request result/error = %q, %v; want Unsupported wrapping ErrUnsupported", result, err)
-	}
-}
-
-func TestSyntheticVerifySpecProductionRejectsUnrelatedIdentities(t *testing.T) {
-	verifySpecPreserveHooks(t)
-	t.Setenv("GOTT_MICROPI_DIR", t.TempDir())
-	resolved, err := ResolveFunction(restartcap.RestartCapReached)
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The production public path must not turn an unrelated function/IR/item
-	// combination into success through a test backend or a proof attempt.
-	resolved.IR.Name = "UnrelatedFunction"
-	resolveFunctionForVerification = func(any) (*ResolvedFunction, error) {
-		return resolved, nil
-	}
-	generateManifestForVerification = func(_ context.Context, opts ManifestOptions) (*ManifestSession, error) {
-		session, _, _ := verifySpecTestSession(t, opts.TempDir, true)
-		return session, nil
-	}
-	verifySpecBackend = leanSpecVerificationBackend{}
-	result, err := VerifySpec(t, restartcap.RestartCapReached, testManifestID)
-	if result != Unsupported || !errors.Is(err, ErrUnsupported) || !strings.Contains(err.Error(), "no proof was attempted") {
-		t.Fatalf("production VerifySpec result/error = %q/%v, want immediate Unsupported", result, err)
 	}
 }
 
