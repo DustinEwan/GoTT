@@ -93,7 +93,7 @@ exit 94
 		"PATH=" + dir + ":/usr/bin:/bin",
 		"ELAN_HOME=" + home,
 		"ELAN_TOOLCHAIN= caller-toolchain-must-be-replaced",
-		"GOTT_MICROPI_DIR=/must/not/be/consulted",
+		"GOTT_SOURCE_DIR=/must/not/be/consulted",
 		"FAKE_VERSION=" + version,
 		"FAKE_REPORT=" + report,
 		"FAKE_COMPILE_CAPTURE=" + compileCapture,
@@ -206,8 +206,8 @@ func TestRestartCapEntrypointBackendRunnerExactBytesAndClosure(t *testing.T) {
 	toolchainCount := 0
 	homeCount := 0
 	for _, entry := range lockedEnv {
-		if strings.HasPrefix(entry, "GOTT_MICROPI_DIR=") {
-			t.Fatalf("microPi metadata entered locked environment: %q", entry)
+		if strings.HasPrefix(entry, "GOTT_SOURCE_DIR=") {
+			t.Fatalf("source metadata entered locked environment: %q", entry)
 		}
 		if strings.HasPrefix(entry, "ELAN_TOOLCHAIN=") {
 			toolchainCount++

@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"testing"
 
-	"github.com/DustinEwan/GoTT/examples/micropi/restartcap"
+	"github.com/DustinEwan/GoTT/examples/selfcontained/restartcap"
 )
 
 // restartCapF1ObserveProductionBackend installs an observer which delegates to
@@ -54,8 +54,8 @@ func restartCapF1ShellQuote(value string) string {
 }
 
 // restartCapF1PrepareToolEnvironment leaves go available for source resolution
-// but deliberately provides no Lean executable. Git, Lake, and microPi traps
-// make an attempted legacy fallback visible without allowing it to succeed.
+// but deliberately provides no Lean executable. Git and Lake traps make an
+// attempted fallback visible without allowing it to succeed.
 func restartCapF1PrepareToolEnvironment(t *testing.T) (string, []string) {
 	t.Helper()
 	root := t.TempDir()
@@ -79,13 +79,8 @@ func restartCapF1PrepareToolEnvironment(t *testing.T) (string, []string) {
 	if err := os.Mkdir(home, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	decoyMicroPi := filepath.Join(root, "decoy-microPi")
-	if err := os.Mkdir(decoyMicroPi, 0o700); err != nil {
-		t.Fatal(err)
-	}
-
-	markers := make([]string, 0, 3)
-	for _, tool := range []string{"git", "lake", "microPi"} {
+	markers := make([]string, 0, 2)
+	for _, tool := range []string{"git", "lake"} {
 		marker := filepath.Join(root, tool+".invoked")
 		script := "#!/bin/sh\n" +
 			"printf '%s\\n' " + restartCapF1ShellQuote(tool) + " >> " + restartCapF1ShellQuote(marker) + "\n" +
@@ -98,7 +93,6 @@ func restartCapF1PrepareToolEnvironment(t *testing.T) (string, []string) {
 
 	t.Setenv("PATH", bin)
 	t.Setenv("ELAN_HOME", home)
-	t.Setenv("GOTT_MICROPI_DIR", decoyMicroPi)
 	return bin, markers
 }
 

@@ -1,9 +1,8 @@
+// Package leanbridge provides standalone GoTT verification primitives.
 package leanbridge
 
 import (
-	"context"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,211 +11,9 @@ import (
 )
 
 type manifestLockedTools struct {
-	env               []string
-	sourceDir         string
-	buildDir          string
-	generator         string
-	lean              string
-	generatorIdentity manifestExecutableIdentity
-	leanIdentity      manifestExecutableIdentity
-}
-
-// prepareManifestLockedTools captures Lake's pinned-toolchain environment
-// after the build, then copies the root build tree outside the source snapshot.
-// Copying is required because the locked parent directory cannot be renamed
-// through. The optional snapshot lock owns the relocated output lock so every
-// later error follows the same restoration and cleanup path.
-func prepareManifestLockedTools(ctx context.Context, lakePath, formalDir, sessionDir string, snapshotLocks ...*manifestSnapshotLock) (*manifestLockedTools, error) {
-	if len(snapshotLocks) > 1 {
-		return nil, fmt.Errorf("prepare manifest tools received multiple snapshot locks")
-	}
-	var snapshotLock *manifestSnapshotLock
-	if len(snapshotLocks) == 1 {
-		snapshotLock = snapshotLocks[0]
-	}
-	lakeEnvOut, lakeEnvErrOut, err := runManifestLake(ctx, lakePath, formalDir, "env")
-	if err != nil {
-		return nil, fmt.Errorf("capture pinned Lake environment: %w (stderr %s)", err, strings.TrimSpace(string(lakeEnvErrOut)))
-	}
-	oldBuild := filepath.Join(formalDir, ".lake", "build")
-	info, err := os.Lstat(oldBuild)
-	if err != nil {
-		return nil, fmt.Errorf("locate pinned Lake build outputs: %w", err)
-	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("pinned Lake build output %s is not a regular directory", oldBuild)
-	}
-	newBuild := filepath.Join(sessionDir, "lake-build")
-	if err := copyManifestBuildTree(oldBuild, newBuild); err != nil {
-		return nil, fmt.Errorf("copy Lake build outputs outside locked source: %w", err)
-	}
-	if snapshotLock != nil {
-		outputLock, err := lockManifestSnapshot(newBuild)
-		if err != nil {
-			return nil, fmt.Errorf("lock relocated Lake build outputs: %w", err)
-		}
-		snapshotLock.additional = append(snapshotLock.additional, outputLock)
-	}
-	baseEnv, err := manifestLakeEnv(ctx)
-	if err != nil {
-		return nil, err
-	}
-	env, err := manifestRelocatedLakeEnvironment(baseEnv, lakeEnvOut, oldBuild, newBuild)
-	if err != nil {
-		return nil, err
-	}
-	// The real generator reads lean-toolchain relative to its cwd. Run from
-	// the locked formal snapshot; every output argument remains absolute and
-	// outside this tree, so no writable output is needed in the source cwd.
-	env = setManifestEnvironment(env, "PWD", formalDir)
-	generator := filepath.Join(newBuild, "bin", "spec-manifest")
-	generatorIdentity, err := manifestExecutableIdentityFor(generator)
-	if err != nil {
-		return nil, fmt.Errorf("relocated manifest generator: %w", err)
-	}
-	lean, leanIdentity, err := manifestExecutableIdentityFromEnvironment("lean", env)
-	if err != nil {
-		return nil, fmt.Errorf("locate pinned Lean from Lake environment: %w", err)
-	}
-	return &manifestLockedTools{
-		env: env, sourceDir: formalDir, buildDir: newBuild, generator: generator, lean: lean,
-		generatorIdentity: generatorIdentity, leanIdentity: leanIdentity,
-	}, nil
-}
-
-func copyManifestBuildTree(oldBuild, newBuild string) error {
-	if err := os.Mkdir(newBuild, 0o755); err != nil {
-		return err
-	}
-	type directoryMode struct {
-		path string
-		mode os.FileMode
-	}
-	var directories []directoryMode
-	if err := filepath.WalkDir(oldBuild, func(path string, entry os.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if entry.Type()&os.ModeSymlink != 0 {
-			return fmt.Errorf("manifest build output %s is a symbolic link", path)
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(oldBuild, path)
-		if err != nil {
-			return err
-		}
-		destination := filepath.Join(newBuild, rel)
-		if info.IsDir() {
-			if rel != "." {
-				if err := os.Mkdir(destination, info.Mode().Perm()|0o200); err != nil {
-					return err
-				}
-			}
-			directories = append(directories, directoryMode{path: destination, mode: info.Mode() | 0o200})
-			return nil
-		}
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("manifest build output %s is not a regular file", path)
-		}
-		return copyManifestRegularFile(path, destination, info.Mode())
-	}); err != nil {
-		return err
-	}
-	for i := len(directories) - 1; i >= 0; i-- {
-		if err := os.Chmod(directories[i].path, directories[i].mode); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func copyManifestRegularFile(sourcePath, destination string, mode os.FileMode) error {
-	source, err := openManifestFileNoFollow(sourcePath)
-	if err != nil {
-		return err
-	}
-	defer source.Close()
-	info, err := source.Stat()
-	if err != nil {
-		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("manifest build output %s is not a regular file", sourcePath)
-	}
-	output, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
-	if err != nil {
-		return err
-	}
-	_, copyErr := io.Copy(output, source)
-	closeErr := output.Close()
-	if copyErr != nil || closeErr != nil {
-		return errors.Join(copyErr, closeErr)
-	}
-	// The destination must remain owner-writable until its own lock records
-	// and restores the original mode during session cleanup.
-	return os.Chmod(destination, mode|0o200)
-}
-
-func manifestRelocatedLakeEnvironment(base []string, lakeOutput []byte, oldBuild, newBuild string) ([]string, error) {
-	if path, ok := manifestEnvironmentValue(base, "PATH"); ok {
-		if err := validateManifestPATH(path); err != nil {
-			return nil, fmt.Errorf("base environment PATH is unsafe: %w", err)
-		}
-	}
-	env := append([]string(nil), base...)
-	seen := make(map[string]bool)
-	lines := strings.Split(string(lakeOutput), "\n")
-	for lineIndex, line := range lines {
-		line = strings.TrimSuffix(line, "\r")
-		if line == "" {
-			continue
-		}
-		name, value, ok := strings.Cut(line, "=")
-		if !ok || !validManifestEnvironmentName(name) {
-			return nil, fmt.Errorf("Lake environment line %d is malformed: %q", lineIndex+1, line)
-		}
-		if seen[name] {
-			return nil, fmt.Errorf("Lake environment contains duplicate %s", name)
-		}
-		seen[name] = true
-		upperName := strings.ToUpper(name)
-		if upperName == "HOME" || upperName == "XDG_CONFIG_HOME" || upperName == "TMPDIR" || upperName == "ELAN_HOME" || strings.HasPrefix(upperName, "GIT") {
-			// The base environment contains the session's validated homes,
-			// temporary directory, ELAN_HOME, and Git isolation. Lake's dump is
-			// not authoritative for any of these values.
-			continue
-		}
-		if name == "PATH" {
-			// Validate Lake's original list before build-path relocation. PATH
-			// entries are never stripped: empty and relative entries must fail
-			// closed rather than becoming implicit working-directory lookups.
-			if err := validateManifestPATH(value); err != nil {
-				return nil, fmt.Errorf("Lake environment PATH is unsafe: %w", err)
-			}
-		}
-		value = relocateManifestBuildPath(value, oldBuild, newBuild)
-		if strings.Contains(value, oldBuild) {
-			return nil, fmt.Errorf("Lake environment %s still references pre-relocation build path %s", name, oldBuild)
-		}
-		if name == "ELAN_TOOLCHAIN" && value != PinnedLeanToolchain {
-			return nil, fmt.Errorf("Lake environment toolchain %q does not match pinned %q", value, PinnedLeanToolchain)
-		}
-		env = setManifestEnvironment(env, name, value)
-	}
-	for _, required := range []string{"PATH", "LEAN_PATH", "LEAN_SRC_PATH"} {
-		if !seen[required] {
-			return nil, fmt.Errorf("Lake environment does not provide required %s", required)
-		}
-	}
-	if path, ok := manifestEnvironmentValue(env, "PATH"); ok {
-		if err := validateManifestPATH(path); err != nil {
-			return nil, fmt.Errorf("relocated environment PATH is unsafe: %w", err)
-		}
-	}
-	return env, nil
+	env          []string
+	lean         string
+	leanIdentity manifestExecutableIdentity
 }
 
 func validManifestEnvironmentName(name string) bool {
@@ -230,18 +27,6 @@ func validManifestEnvironmentName(name string) bool {
 		return false
 	}
 	return true
-}
-
-func relocateManifestBuildPath(value, oldBuild, newBuild string) string {
-	parts := strings.Split(value, string(os.PathListSeparator))
-	for i, part := range parts {
-		if part == oldBuild {
-			parts[i] = newBuild
-		} else if strings.HasPrefix(part, oldBuild+string(os.PathSeparator)) {
-			parts[i] = newBuild + strings.TrimPrefix(part, oldBuild)
-		}
-	}
-	return strings.Join(parts, string(os.PathListSeparator))
 }
 
 func setManifestEnvironment(env []string, name, value string) []string {
@@ -296,8 +81,7 @@ func manifestLookPath(name string, env []string) (string, error) {
 // manifestExecutableIdentityFor again after a pathname replacement would
 // accidentally authenticate the replacement as the new expected tool.
 func manifestLookPathWithIdentity(name string, env []string) (string, manifestExecutableIdentity, error) {
-	// Validate the original environment PATH before cleaning or verifying an
-	// executable. In particular, do not normalize away empty or relative entries.
+
 	if path, ok := manifestEnvironmentValue(env, "PATH"); ok {
 		if err := validateManifestPATH(path); err != nil {
 			return "", manifestExecutableIdentity{}, err
@@ -309,8 +93,7 @@ func manifestLookPathWithIdentity(name string, env []string) (string, manifestEx
 		err      error
 	)
 	if filepath.IsAbs(name) {
-		// Clean before verification so the path returned is exactly the path
-		// that was checked, including when the input contains `..` components.
+
 		path = filepath.Clean(name)
 		identity, err = manifestExecutableIdentityFor(path)
 	} else {
@@ -341,8 +124,7 @@ func manifestExecutableIdentityFromEnvironment(name string, env []string) (strin
 	if !ok {
 		return "", manifestExecutableIdentity{}, fmt.Errorf("PATH is missing")
 	}
-	// Validate the complete list before the first stat. A later ambiguous
-	// entry cannot be hidden by an earlier valid executable.
+
 	if err := validateManifestPATH(path); err != nil {
 		return "", manifestExecutableIdentity{}, err
 	}
@@ -353,7 +135,7 @@ func manifestExecutableIdentityFromEnvironment(name string, env []string) (strin
 			return filepath.Clean(candidate), identity, nil
 		}
 	}
-	return "", manifestExecutableIdentity{}, fmt.Errorf("executable %q was not found in Lake PATH", name)
+	return "", manifestExecutableIdentity{}, fmt.Errorf("executable %q was not found in PATH", name)
 }
 
 // manifestExecutableIdentity binds a path to the exact regular file that was

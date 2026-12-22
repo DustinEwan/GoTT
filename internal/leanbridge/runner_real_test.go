@@ -13,9 +13,9 @@ import (
 )
 
 // TestSyntheticPinnedLeanRealToolchainTwoPhase exercises the actual pinned Lean
-// CLI without GenerateManifest, GOTT_MICROPI_DIR, Git/Lake executables, or a real
-// verification claim. Once explicitly selected, every missing prerequisite is a
-// fatal test error rather than a skip.
+// CLI without an external generator, source-directory environment variable,
+// Git/Lake executables, or a real verification claim. Once explicitly selected,
+// every missing prerequisite is a fatal test error rather than a skip.
 func TestSyntheticPinnedLeanRealToolchainTwoPhase(t *testing.T) {
 	if runtime.GOOS != "linux" || !manifestProcessSupported || !manifestHandleExecutionSupported || !manifestFileNoFollowSupported {
 		t.Fatalf("standalone pinned Lean test requires Linux identity-bound process, executable-handle, and no-follow support (GOOS=%s)", runtime.GOOS)
@@ -26,7 +26,7 @@ func TestSyntheticPinnedLeanRealToolchainTwoPhase(t *testing.T) {
 	if _, err := manifestEffectiveElanHome(); err != nil {
 		t.Fatalf("standalone pinned Lean ELAN_HOME prerequisite: %v", err)
 	}
-	env, err := manifestLakeEnv()
+	env, err := manifestToolEnvironment()
 	if err != nil {
 		t.Fatalf("standalone pinned Lean environment prerequisite: %v", err)
 	}

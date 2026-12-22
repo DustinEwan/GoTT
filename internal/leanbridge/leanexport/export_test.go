@@ -199,6 +199,41 @@ func TestExportSigned64GeqSyntheticGoldenAndDeterministic(t *testing.T) {
 	}
 }
 
+func TestExportSigned64GeqSyntheticAppConstantAndDeclaration(t *testing.T) {
+	tests := []struct {
+		name         string
+		constant     int64
+		declaration  string
+		constantText string
+	}{
+		{name: "app constant and names", constant: 5, declaration: "GoTT.Backoff.Implementation", constantText: "5"},
+		{name: "negative", constant: -7, declaration: "External.LowerBound", constantText: "-7"},
+		{name: "minimum int64", constant: math.MinInt64, declaration: "External.Minimum", constantText: "-9223372036854775808"},
+		{name: "maximum int64", constant: math.MaxInt64, declaration: "External.Maximum", constantText: "9223372036854775807"},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			fn := syntheticSigned64GeqFunction()
+			fn.Values[1].Constant.Int = test.constant
+			want := "def " + test.declaration + " (arg0 : Int) : Bool :=\n" +
+				"  if arg0 >= (" + test.constantText + " : Int) then true else false\n"
+			if fixed, err := ExportSigned64Geq(fn, test.declaration); err == nil || fixed != nil || !strings.Contains(err.Error(), "exactly 3") {
+				t.Fatalf("fixed RestartCap exporter accepted app constant %d: source=%q error=%v", test.constant, fixed, err)
+			}
+			explicit, err := ExportSigned64GeqConstant(fn, test.declaration, test.constant)
+			if err != nil {
+				t.Fatalf("ExportSigned64GeqConstant rejected matching constant %d: %v", test.constant, err)
+			}
+			if !bytes.Equal(explicit, []byte(want)) {
+				t.Fatalf("constant-aware export mismatch\n got:\n%s\nwant:\n%s", explicit, want)
+			}
+			if got, err := ExportSigned64GeqConstant(fn, test.declaration, test.constant+1); err == nil || got != nil || !strings.Contains(err.Error(), "authenticated constant") {
+				t.Fatalf("ExportSigned64GeqConstant accepted mismatched constant: source=%q error=%v", got, err)
+			}
+		})
+	}
+}
+
 func TestExportSigned64GeqSyntheticDeclarationValidation(t *testing.T) {
 	for _, declaration := range []string{
 		"Synthetic", "Signed64Geq", "Synthetic.Signed64Geq'",
@@ -250,9 +285,6 @@ func TestExportSigned64GeqSyntheticRejectsNonApprovedShapes(t *testing.T) {
 			geq := fn.Entry.Instructions[0]
 			geq.Operands[0], geq.Operands[1] = geq.Operands[1], geq.Operands[0]
 		}, want: "operands"},
-		{name: "wrong constant", mutate: func(fn *ir.Function) {
-			fn.Values[1].Constant.Int = 4
-		}, want: "exactly 3"},
 		{name: "wrong signature parameter type", mutate: func(fn *ir.Function) {
 			fn.Signature.Params[0] = ir.TypeBool
 		}, want: "TypeInt parameter"},
@@ -266,6 +298,9 @@ func TestExportSigned64GeqSyntheticRejectsNonApprovedShapes(t *testing.T) {
 			fn.Values[1].Type = ir.TypeBool
 			fn.Values[1].Constant.Type = ir.TypeBool
 		}, want: "valid TypeInt constant"},
+		{name: "wrong constant", mutate: func(fn *ir.Function) {
+			fn.Values[1].Constant.Int = 4
+		}, want: "exactly 3"},
 		{name: "wrong instruction result type", mutate: func(fn *ir.Function) {
 			fn.Values[2].Type = ir.TypeInt
 		}, want: "instruction result value"},

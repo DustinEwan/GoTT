@@ -21,13 +21,13 @@ const (
 	GOTTRestartCapReachedSpecID = "GOTT-RESTART-CAP-REACHED-001"
 
 	restartCapModulePath                 = "github.com/DustinEwan/GoTT"
-	restartCapPackagePath                = restartCapModulePath + "/examples/micropi/restartcap"
+	restartCapPackagePath                = restartCapModulePath + "/examples/selfcontained/restartcap"
 	restartCapPackageName                = "restartcap"
 	restartCapFunctionName               = "RestartCapReached"
-	restartCapSourceRepositoryPath       = "examples/micropi/restartcap/restartcap.go"
+	restartCapSourceRepositoryPath       = "examples/selfcontained/restartcap/restartcap.go"
 	restartCapImplementationDecl         = "GoTT.RestartCap.Implementation"
 	restartCapMaxConstant          int64 = 3
-	restartCapSourceSHA256               = "66d6d880c7a24615918531faab19a1266feb378716808d9dd2e98843dd445085"
+	restartCapSourceSHA256               = "24e96a885c65c4ac41c6bb6e0691ae3e541108a320c8f737a7a1a1a506a81c1f"
 	restartCapSpecSHA256                 = "0eea2bf24fbd8c6bb30dbb313ead61fc85a1f3fa337a5676d5735627279b579d"
 	restartCapInt64Min             int64 = -1 << 63
 	restartCapInt64Max             int64 = 1<<63 - 1
@@ -35,7 +35,7 @@ const (
 
 // restartCapEmbeddedSpec is the exact reviewed GoTT-owned specification. The
 // binding hashes these bytes on every use; it never accepts specification text
-// from a caller or from microPi metadata.
+// from a caller or other external metadata.
 //
 //go:embed gottspec/restartcap.lean
 var restartCapEmbeddedSpec []byte

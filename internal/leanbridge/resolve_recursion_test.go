@@ -1,7 +1,7 @@
 // Synthetic fixture — mechanics only; not production verification
 //
 // This file exercises resolver mechanics only. Any synthetic domain, declaration,
-// manifest, or entrypoint is not authoritative microPi metadata.
+// manifest, or entrypoint is not authoritative proof metadata.
 package leanbridge
 
 import (

@@ -69,7 +69,7 @@ func newT5FakeLeanToolsMode(t *testing.T, closure []string, compileCommands, aud
 		t.Fatal(err)
 	}
 	return &manifestLockedTools{
-		lean: path, leanIdentity: identity, sourceDir: dir,
+		lean: path, leanIdentity: identity,
 		env: []string{"ELAN_TOOLCHAIN=" + PinnedLeanToolchain, "PATH=/usr/bin:/bin"},
 	}, dir
 }
@@ -169,17 +169,6 @@ func TestSyntheticPinnedLeanRunnerRejectsBadToolsAndProofs(t *testing.T) {
 				t.Fatalf("caller report error = %v", err)
 			}
 		})
-	}
-}
-
-func TestSyntheticPinnedLeanRunnerAllowsLockedReadOnlySourceDir(t *testing.T) {
-	tools, dir := newT5FakeLeanTools(t, "  printf '%s\\n' \"'Spec.Theorem' does not depend on any axioms\"\n")
-	if err := os.Chmod(dir, 0o500); err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = os.Chmod(dir, 0o700) }()
-	if _, err := runPinnedLean(context.Background(), tools, t.TempDir(), nil, []string{"Spec.Theorem"}, time.Second); err != nil {
-		t.Fatalf("read-only locked sourceDir was rejected: %v", err)
 	}
 }
 

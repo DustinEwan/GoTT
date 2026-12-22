@@ -16,7 +16,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/DustinEwan/GoTT/examples/micropi/restartcap"
+	"github.com/DustinEwan/GoTT/examples/selfcontained/restartcap"
 )
 
 func restartCapA2PublicEmptyReportLine(name string) string {

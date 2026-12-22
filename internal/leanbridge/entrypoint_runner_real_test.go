@@ -7,7 +7,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/DustinEwan/GoTT/examples/micropi/restartcap"
+	"github.com/DustinEwan/GoTT/examples/selfcontained/restartcap"
 )
 
 // TestRestartCapEntrypointBackendRunnerReal explicitly selects the real pinned

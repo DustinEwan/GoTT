@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/DustinEwan/GoTT/examples/micropi/restartcap"
+	"github.com/DustinEwan/GoTT/examples/selfcontained/restartcap"
 	"github.com/DustinEwan/GoTT/internal/ir"
 	"github.com/DustinEwan/GoTT/internal/leanbridge/leanexport"
 )
@@ -274,7 +274,7 @@ func TestRestartCapManifestPositiveSession(t *testing.T) {
 		}
 	}
 
-	for _, forbidden := range []string{binding.SourcePath, parent, "Lake", "GOTT_MICROPI_DIR", "GenerateManifest"} {
+	for _, forbidden := range []string{binding.SourcePath, parent, "GOTT_SOURCE_DIR"} {
 		if bytes.Contains(manifestBytes, []byte(forbidden)) {
 			t.Errorf("manifest contains forbidden path/metadata %q", forbidden)
 		}

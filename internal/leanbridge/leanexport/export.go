@@ -233,12 +233,23 @@ func ExportFunction(function *ir.Function, declaration string) ([]byte, error) {
 	return Export(function, declaration)
 }
 
-// ExportSigned64Geq renders only the approved comparison shape for a caller-
-// supplied signed 64-bit binding: one Int parameter, the constant 3, one Geq
-// result, and its return. The binding layer owns width and domain semantics;
-// this exporter adds no arithmetic, coercion, overflow behavior, specification,
-// or proof.
+// ExportSigned64Geq is the fixed RestartCapReached exporter. It renders only
+// the approved comparison shape with the pinned constant 3. App-owned bindings
+// must use ExportSigned64GeqConstant with their authenticated constant.
 func ExportSigned64Geq(function *ir.Function, declaration string) ([]byte, error) {
+	const restartCapConstant int64 = 3
+	return exportSigned64Geq(function, declaration, restartCapConstant, true)
+}
+
+// ExportSigned64GeqConstant renders the same single approved signed-int64 >=
+// and Return shape with any exact int64 constant supplied by authenticated app
+// metadata.
+// A mismatch is rejected rather than silently exporting a different comparison.
+func ExportSigned64GeqConstant(function *ir.Function, declaration string, constant int64) ([]byte, error) {
+	return exportSigned64Geq(function, declaration, constant, false)
+}
+
+func exportSigned64Geq(function *ir.Function, declaration string, requiredConstant int64, fixedRestartCap bool) ([]byte, error) {
 	if function == nil {
 		return nil, fmt.Errorf("cannot export a nil function")
 	}
@@ -284,8 +295,11 @@ func ExportSigned64Geq(function *ir.Function, declaration string) ([]byte, error
 			if value.Type != ir.TypeInt || value.Constant == nil || value.Constant.Type != ir.TypeInt {
 				return nil, fmt.Errorf("constant value %q is not a valid TypeInt constant", value.ID)
 			}
-			if value.Constant.Int != 3 {
-				return nil, fmt.Errorf("constant value %q is not exactly 3", value.ID)
+			if value.Constant.Int != requiredConstant {
+				if fixedRestartCap {
+					return nil, fmt.Errorf("constant value %q is not exactly 3", value.ID)
+				}
+				return nil, fmt.Errorf("constant value %q is %d, want authenticated constant %d", value.ID, value.Constant.Int, requiredConstant)
 			}
 		case ir.ValueInstruction:
 			resultCount++
@@ -317,12 +331,16 @@ func ExportSigned64Geq(function *ir.Function, declaration string) ([]byte, error
 		return nil, fmt.Errorf("first instruction must be Geq producing the registered Bool result")
 	}
 	if geq.Operands[0] != parameter || geq.Operands[1] != constant {
-		return nil, fmt.Errorf("Geq operands must be the parameter followed by the constant 3")
+		if fixedRestartCap {
+			return nil, fmt.Errorf("Geq operands must be the parameter followed by the constant 3")
+		}
+		return nil, fmt.Errorf("Geq operands must be the parameter followed by the registered constant")
 	}
 
 	// A Lean comparison is a Prop. Make the decision explicitly so the
-	// definition has the IR's Bool result type.
-	output := fmt.Sprintf("def %s (arg0 : Int) : Bool :=\n  if arg0 >= (3 : Int) then true else false\n", declaration)
+	// definition has the IR's Bool result type. Formatting an int64 keeps every
+	// signed 64-bit constant exact, including the minimum value.
+	output := fmt.Sprintf("def %s (arg0 : Int) : Bool :=\n  if arg0 >= (%d : Int) then true else false\n", declaration, constant.Constant.Int)
 	return []byte(output), nil
 }
 

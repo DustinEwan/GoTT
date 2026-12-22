@@ -191,6 +191,37 @@ func VerifySpec(t *testing.T, fn any, specID string) (result VerificationResult,
 	}
 }
 
+// appSpecVerificationBackend is a restoration-based test seam for the
+// generalized artifact entrypoint. Production uses U3's VerifyAppSpecWithBinding;
+// it is not an alternate verification path or fallback.
+var appSpecVerificationBackend = VerifyAppSpecWithBinding
+
+// VerifySpecWithBinding is the facade hook for app-owned specifications. The
+// generalized artifact entrypoint owns binding, manifest, runner, and evidence
+// handling; the legacy fixed RestartCapReached VerifySpec path is unchanged.
+func VerifySpecWithBinding(t *testing.T, fn any, binding SpecBinding) (VerificationResult, appEntrypointEvidence, error) {
+	if t == nil {
+		return Unsupported, appEntrypointEvidence{}, verificationUnsupportedMessage("testing.T is nil")
+	}
+	if appSpecVerificationBackend == nil {
+		return Unsupported, appEntrypointEvidence{}, verificationUnsupportedMessage("app specification backend is nil")
+	}
+	result, evidence, err := appSpecVerificationBackend(t.Context(), fn, binding)
+	if err != nil {
+		return Unsupported, appEntrypointEvidence{}, verificationUnsupportedError("app specification backend", err)
+	}
+	if result != LeanImplementationLevel {
+		return Unsupported, appEntrypointEvidence{}, verificationUnsupportedMessage("app backend returned %q; only Lean implementation-level verification is supported", result)
+	}
+	// A backend is not trusted to authenticate its own evidence. Rebind the
+	// actual function/binding and independently validate every artifact, hash,
+	// audit report, axiom boundary, and pinned executable before success.
+	if err := ValidateAppEntrypointEvidence(fn, binding, evidence); err != nil {
+		return Unsupported, appEntrypointEvidence{}, verificationUnsupportedError("authenticate app backend evidence", err)
+	}
+	return LeanImplementationLevel, evidence, nil
+}
+
 func verificationUnsupportedError(stage string, err error) error {
 	if err == nil {
 		return verificationUnsupportedMessage("%s", stage)

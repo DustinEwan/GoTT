@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/DustinEwan/GoTT/examples/micropi/restartcap"
+	"github.com/DustinEwan/GoTT/examples/selfcontained/restartcap"
 	"github.com/DustinEwan/GoTT/internal/ir"
 )
 

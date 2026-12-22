@@ -5,8 +5,8 @@ package leanbridge
 import "os/exec"
 
 // manifestProcessSupported is false on Windows and other platforms without
-// the Unix process-group implementation. GenerateManifest and
-// runManifestCommand reject these platforms before starting any process; there
+// the Unix process-group implementation. The standalone runner and
+// runManifestCommandWithIdentity reject these platforms before starting any process; there
 // is deliberately no direct-process cancellation fallback.
 const manifestProcessSupported = false
 

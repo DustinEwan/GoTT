@@ -192,7 +192,10 @@ func loadRuntimePackages(identity functionIdentity) ([]*packages.Package, error)
 	// are not mistaken for two implementations.
 	tests := strings.HasSuffix(identity.file, "_test.go")
 	loaded, err := packages.Load(&packages.Config{
-		Mode:  packages.LoadSyntax,
+		// Module metadata is part of the binding trust boundary. In particular,
+		// LoadSyntax alone does not populate Package.Module, which would make
+		// consumer-module layout validation silently impossible.
+		Mode:  packages.LoadSyntax | packages.NeedModule,
 		Dir:   filepath.Dir(identity.file),
 		Tests: tests,
 	}, "file="+identity.file)
@@ -206,6 +209,9 @@ func loadRuntimePackages(identity functionIdentity) ([]*packages.Package, error)
 	for _, pkg := range loaded {
 		if pkg == nil {
 			return nil, resolutionErrorf("package loader returned a nil package")
+		}
+		if pkg.Module == nil {
+			return nil, resolutionErrorf("package %q has no module metadata; module-backed resolution is required", pkg.PkgPath)
 		}
 		if packageContainsSource(pkg, identity.file) {
 			matching = append(matching, pkg)

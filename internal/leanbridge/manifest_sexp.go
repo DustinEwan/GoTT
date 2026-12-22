@@ -1,6 +1,6 @@
 package leanbridge
 
-// This file implements the small, pinned c-sexp grammar used by microPi's
+// This file implements the small, pinned c-sexp grammar used by GoTT's
 // spec_manifest.csexp. It is deliberately private to the manifest workflow:
 // accepting a manifest is not the same as accepting an arbitrary Lean term.
 
